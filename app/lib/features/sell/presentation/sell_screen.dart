@@ -10,6 +10,7 @@ import 'package:cashiera/core/pos/pos_services.dart';
 import 'package:cashiera/core/providers.dart';
 import 'package:cashiera/core/session/session_controller.dart';
 import 'package:cashiera/features/pos_home/presentation/widgets/terminal_status_chip.dart';
+import 'package:cashiera/features/printing/print_actions.dart';
 import 'package:cashiera/features/sell/presentation/cart_panel.dart';
 import 'package:cashiera/features/sell/presentation/sell_dialogs.dart';
 import 'package:cashiera/features/sell/presentation/sell_providers.dart';
@@ -182,6 +183,7 @@ class _ProductPaneState extends ConsumerState<_ProductPane> {
       AppToast.error(context, context.l10n.sellNotFound(code));
     } else {
       await addToCart(context, ref, item);
+      if (!mounted) return;
       _search.clear();
       ref.read(sellQueryProvider.notifier).setSearch('');
     }
@@ -420,11 +422,13 @@ class _OpenShiftPanelState extends ConsumerState<_OpenShiftPanel> {
   }
 
   Future<void> _open() async {
-    if (!_form.currentState!.validate()) return;
+    if (_busy || !_form.currentState!.validate()) return;
+    final l10n = context.l10n;
     final session = ref.read(sessionControllerProvider).value;
     final staff = session?.staff;
     final device = session?.device;
     if (staff == null || device == null) return;
+    final sync = ref.read(syncSchedulerProvider.notifier);
     setState(() => _busy = true);
     try {
       await ref
@@ -434,9 +438,11 @@ class _OpenShiftPanelState extends ConsumerState<_OpenShiftPanel> {
             staff: staff,
             openingCash: Money(parseRupiah(_cash.text) ?? 0),
           );
-      ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+      sync.syncNow().ignore();
     } on PosPermissionException {
-      if (mounted) AppToast.error(context, context.l10n.shiftNoPermission);
+      if (mounted) AppToast.error(context, l10n.shiftNoPermission);
+    } on PosStateException catch (e) {
+      if (mounted) AppToast.error(context, posErrorText(l10n, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

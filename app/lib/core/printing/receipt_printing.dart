@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:cashiera/core/auth/models.dart';
 import 'package:cashiera/core/database/app_database.dart';
+import 'package:cashiera/core/pos/order_payload.dart';
 import 'package:cashiera/core/pos/pos_services.dart';
 import 'package:cashiera/core/pos/receipt.dart';
 import 'package:cashiera/core/printing/printer_service.dart';
@@ -58,10 +59,12 @@ class ReceiptPrinting {
     required String storeId,
     bool openDrawer = false,
   }) async {
-    final copy = order.printedAt != null;
+    final isCompleted = order.status == OrderStatus.completed.code;
+    final copy = isCompleted && order.printedAt != null;
     await _printers.print(
       receiptDocument(receipt, labels, openDrawer: openDrawer, copy: copy),
     );
+    if (!isCompleted) return;
     if (!copy) {
       await _orders.markPrinted(order.id);
     } else {

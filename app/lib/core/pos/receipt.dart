@@ -263,6 +263,16 @@ class ReceiptData {
   /// Loyalty points this sale earned.
   final int pointsEarned;
 
+  /// Total of per-item discounts (already shown inline under each line).
+  Money get itemDiscountTotal => lines.fold(
+    Money.zero,
+    (sum, line) => line.discounts.fold(sum, (s, d) => s + d.$2),
+  );
+
+  /// Sum of line amounts after per-item discounts (before bill discounts),
+  /// reconciling subtotal, bill discounts, service, tax, and rounding.
+  Money get subtotal => gross - itemDiscountTotal;
+
   Money get changeTotal =>
       payments.fold(Money.zero, (a, p) => a + (p.change ?? Money.zero));
 }
@@ -280,7 +290,7 @@ List<(String, String, {bool strong})> receiptTotals(
   ReceiptData r,
   ReceiptLabels l,
 ) => [
-  (l.subtotal, r.gross.format(), strong: false),
+  (l.subtotal, r.subtotal.format(), strong: false),
   for (final (name, amount) in r.billDiscounts)
     (name, '-${amount.format()}', strong: false),
   if (r.serviceCharge.rupiah > 0)

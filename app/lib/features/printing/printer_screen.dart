@@ -51,6 +51,7 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
   bool _searching = false;
   List<DiscoveredPrinter>? _found;
   String _slot = PrinterRepository.receiptId;
+  int _loadGen = 0;
 
   bool get _isReceipt => _slot == PrinterRepository.receiptId;
 
@@ -61,11 +62,13 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
   }
 
   Future<void> _load() async {
+    final gen = ++_loadGen;
+    final slot = _slot;
     final current = await ref
         .read(printerRepositoryProvider)
-        .current(slot: _slot);
+        .current(slot: slot);
+    if (!mounted || gen != _loadGen) return;
     final paper = ref.read(posConfigProvider).value?.paperMm;
-    if (!mounted) return;
     setState(() {
       _found = null;
       _name.clear();
@@ -131,13 +134,24 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
   }
 
   Future<void> _save() async {
+    if (_busy) return;
+    final l10n = context.l10n;
     final setting = _setting();
     if (setting == null) return;
-    await ref.read(printerRepositoryProvider).save(setting, slot: _slot);
-    if (mounted) AppToast.success(context, context.l10n.printerSaved);
+    final slot = _slot;
+    setState(() => _busy = true);
+    try {
+      await ref.read(printerRepositoryProvider).save(setting, slot: slot);
+      if (mounted) AppToast.success(context, l10n.printerSaved);
+    } on Exception catch (e) {
+      if (mounted) AppToast.error(context, l10n.commonError('$e'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _test() async {
+    if (_busy) return;
     final l10n = context.l10n;
     final setting = _setting();
     if (setting == null) return;
@@ -170,14 +184,26 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
   }
 
   Future<void> _remove() async {
-    await ref.read(printerRepositoryProvider).remove(slot: _slot);
-    if (!mounted) return;
-    setState(() {
-      _name.clear();
-      _address.clear();
-      _found = null;
-    });
-    AppToast.success(context, context.l10n.printerRemoved);
+    if (_busy) return;
+    final l10n = context.l10n;
+    final slot = _slot;
+    setState(() => _busy = true);
+    try {
+      await ref.read(printerRepositoryProvider).remove(slot: slot);
+      if (!mounted) return;
+      if (_slot == slot) {
+        setState(() {
+          _name.clear();
+          _address.clear();
+          _found = null;
+        });
+      }
+      AppToast.success(context, l10n.printerRemoved);
+    } on Exception catch (e) {
+      if (mounted) AppToast.error(context, l10n.commonError('$e'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override

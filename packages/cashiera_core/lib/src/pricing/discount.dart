@@ -35,7 +35,7 @@ final class PercentDiscount extends DiscountSpec {
 
   @override
   int percentOf(int base) =>
-      base <= 0 ? 0 : divRoundHalfUp(base * bps, 10000).clamp(0, base);
+      base <= 0 ? 0 : mulDivRoundHalfUp(base, bps, 10000).clamp(0, base);
 
   @override
   Map<String, dynamic> toJson() => {'type': 'percent', 'bps': bps};
@@ -82,6 +82,12 @@ final class FixedDiscount extends DiscountSpec {
 /// approval rule: `max(ceil(amount × 10000 / base), bps)`, or 10000 when the
 /// base is zero.
 int effectiveDiscountBps(int amount, int base, {int? bps}) {
-  final measured = base <= 0 ? 10000 : (amount * 10000 + base - 1) ~/ base;
+  final measured = base <= 0
+      ? 10000
+      : ((BigInt.from(amount) * BigInt.from(10000) +
+                    BigInt.from(base) -
+                    BigInt.one) ~/
+                BigInt.from(base))
+            .toInt();
   return bps == null || bps < measured ? measured : bps;
 }

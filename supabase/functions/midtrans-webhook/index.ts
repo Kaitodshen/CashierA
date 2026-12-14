@@ -2,15 +2,20 @@
 // the request is trusted only through its signature_key (config.toml turns
 // verify_jwt off for this function alone).
 import { handleNotification } from '../_shared/handlers.ts';
-import { gatewayDeps, reply } from '../_shared/deno.ts';
+import { gatewayDeps, isPlainObject, webhookReply } from '../_shared/deno.ts';
 
 Deno.serve(async (req) => {
-  if (req.method !== 'POST') return new Response('method not allowed', { status: 405 });
-  let body: Record<string, string>;
+  if (req.method !== 'POST') {
+    return webhookReply({ status: 405, body: { error: 'method_not_allowed' } });
+  }
+  let body: unknown;
   try {
     body = await req.json();
   } catch {
-    return new Response('bad request', { status: 400 });
+    return webhookReply({ status: 400, body: { error: 'invalid_json' } });
   }
-  return reply(await handleNotification(body, gatewayDeps(null)));
+  if (!isPlainObject(body)) {
+    return webhookReply({ status: 400, body: { error: 'invalid_input' } });
+  }
+  return webhookReply(await handleNotification(body, gatewayDeps(null)));
 });

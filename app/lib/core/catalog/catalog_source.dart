@@ -5,6 +5,7 @@ class MirrorSpec {
   const new(
     this.table, {
     required this.orderKey,
+    this.secondaryOrderKey,
     this.storeScoped = false,
     this.isStock = false,
     this.jsonKey,
@@ -14,6 +15,9 @@ class MirrorSpec {
 
   /// Tie-breaker after updated_at, so paging is stable.
   final String orderKey;
+
+  /// Second tie-breaker for composite-key tables so paging is deterministic.
+  final String? secondaryOrderKey;
 
   /// Filtered to this terminal's store.
   final bool storeScoped;
@@ -39,7 +43,11 @@ const mirrorSpecs = [
   MirrorSpec('product_variants', orderKey: 'id'),
   MirrorSpec('modifier_groups', orderKey: 'id'),
   MirrorSpec('modifiers', orderKey: 'id'),
-  MirrorSpec('product_modifier_groups', orderKey: 'product_id'),
+  MirrorSpec(
+    'product_modifier_groups',
+    orderKey: 'product_id',
+    secondaryOrderKey: 'group_id',
+  ),
   MirrorSpec(
     'store_variant_settings',
     orderKey: 'variant_id',
@@ -69,6 +77,7 @@ const mirrorSpecs = [
   MirrorSpec(
     'promotion_stores',
     orderKey: 'promotion_id',
+    secondaryOrderKey: 'store_id',
     jsonKey: ['promotion_id', 'store_id'],
   ),
   MirrorSpec('vouchers', orderKey: 'id', jsonKey: ['id']),
@@ -145,10 +154,13 @@ class SupabaseCatalogSource implements CatalogSource {
         .select()
         .gte('updated_at', since.toUtc().toIso8601String());
     if (spec.storeScoped) query = query.eq('store_id', storeId);
-    final rows = await query
+    var ordered = query
         .order('updated_at', ascending: true)
-        .order(spec.orderKey, ascending: true)
-        .range(offset, offset + limit - 1);
+        .order(spec.orderKey, ascending: true);
+    if (spec.secondaryOrderKey != null) {
+      ordered = ordered.order(spec.secondaryOrderKey!, ascending: true);
+    }
+    final rows = await ordered.range(offset, offset + limit - 1);
     return rows;
   }
 

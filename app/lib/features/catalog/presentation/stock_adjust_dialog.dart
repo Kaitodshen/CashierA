@@ -45,7 +45,7 @@ class _StockAdjustDialogState extends ConsumerState<StockAdjustDialog> {
   };
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_busy || !_formKey.currentState!.validate()) return;
     final l10n = context.l10n;
     final session = ref.read(sessionControllerProvider).value;
     final device = session?.device;
@@ -55,6 +55,7 @@ class _StockAdjustDialogState extends ConsumerState<StockAdjustDialog> {
       _qty.text,
       allowDecimal: widget.item.allowDecimal,
     ).qty!;
+    final sync = ref.read(syncSchedulerProvider.notifier);
     setState(() => _busy = true);
     try {
       await ref
@@ -68,7 +69,7 @@ class _StockAdjustDialogState extends ConsumerState<StockAdjustDialog> {
             reason: _reason,
             note: _note.text.trim().isEmpty ? null : _note.text.trim(),
           );
-      unawaitedSync();
+      sync.syncNow().ignore();
       if (!mounted) return;
       AppToast.success(context, l10n.stockSaved(widget.item.displayName));
       Navigator.of(context).pop(true);
@@ -77,11 +78,6 @@ class _StockAdjustDialogState extends ConsumerState<StockAdjustDialog> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  /// Sends the queued adjustment right away when online.
-  void unawaitedSync() {
-    ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
   }
 
   @override

@@ -12,21 +12,22 @@ List<int> allocateLargestRemainder(int amount, List<int> weights) {
   if (weights.any((w) => w < 0)) {
     throw ArgumentError.value(weights, 'weights', 'must be zero or more');
   }
-  final total = weights.fold(0, (a, b) => a + b);
+  final bigTotal = weights.fold(BigInt.zero, (a, b) => a + BigInt.from(b));
   if (amount == 0) return List.filled(weights.length, 0);
-  if (total == 0) {
+  if (bigTotal == BigInt.zero) {
     throw ArgumentError.value(weights, 'weights', 'nothing to spread over');
   }
 
+  final bigAmount = BigInt.from(amount);
   final shares = <int>[];
-  final remainders = <(int, int)>[];
+  final remainders = <(BigInt, int)>[];
   var given = 0;
   for (var i = 0; i < weights.length; i++) {
-    final exact = amount * weights[i];
-    final share = exact ~/ total;
+    final exact = bigAmount * BigInt.from(weights[i]);
+    final share = (exact ~/ bigTotal).toInt();
     shares.add(share);
     given += share;
-    remainders.add((exact % total, i));
+    remainders.add((exact % bigTotal, i));
   }
   remainders.sort((a, b) {
     final byRemainder = b.$1.compareTo(a.$1);

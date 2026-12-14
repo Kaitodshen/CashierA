@@ -82,7 +82,10 @@ class _AdminKasbonScreenState extends ConsumerState<AdminKasbonScreen> {
                         r.outstanding.rupiah > r.kasbonLimit!.rupiah;
                     return Card(
                       child: ListTile(
-                        key: Key('admin-kasbon-${r.customerId}'),
+                        key: Key(
+                          'admin-kasbon-${r.storeId ?? r.storeName}-'
+                          '${r.customerId}',
+                        ),
                         title: Text('${r.customerName} · ${r.storeName}'),
                         subtitle: Text(
                           [

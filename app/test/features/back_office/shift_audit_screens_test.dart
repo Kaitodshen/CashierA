@@ -14,6 +14,7 @@ import 'package:toastification/toastification.dart';
 class FakeShiftAudit implements ShiftAuditRepository {
   final queries = <(AuditQuery, AuditEntry?)>[];
   int pages = 2;
+  bool failNextPage = false;
 
   @override
   Future<List<AuditEntry>> audit(
@@ -22,6 +23,10 @@ class FakeShiftAudit implements ShiftAuditRepository {
     int limit = 50,
   }) async {
     queries.add((q, after));
+    if (failNextPage && after != null) {
+      failNextPage = false;
+      throw Exception('network_down');
+    }
     final page = queries.where((e) => e.$1.onlyApprovals == q.onlyApprovals);
     final n = page.length;
     if (n > pages) return const [];
@@ -183,5 +188,28 @@ void main() {
     expect(find.text('+Rp 500'), findsOneWidget);
     // WIB times.
     expect(find.text('06/11/2026 08:00 · Eko Saputra'), findsOneWidget);
+  });
+
+  testWidgets('audit log preserves page 1 entries when page 2 fails', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1200, 1600)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final fake = FakeShiftAudit()..failNextPage = true;
+    await tester.pumpWidget(app(fake, const AuditScreen()));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('audit-more')),
+      500,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(find.byKey(const Key('audit-more')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('audit-retry')), findsOneWidget);
+    expect(find.byKey(const Key('audit-a-1-49')), findsOneWidget);
   });
 }

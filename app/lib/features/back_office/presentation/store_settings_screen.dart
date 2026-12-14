@@ -1,5 +1,6 @@
 import 'package:cashiera/core/auth/models.dart';
 import 'package:cashiera/core/design_system/tokens.dart';
+import 'package:cashiera/core/design_system/widgets/empty_state.dart';
 import 'package:cashiera/core/design_system/widgets/toasts.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
 import 'package:cashiera/core/pos/money_input.dart';
@@ -24,8 +25,26 @@ class _StoreSettingsScreenState extends ConsumerState<StoreSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final stores = ref.watch(backOfficeStoresProvider).value ?? const [];
-    final storeId = _storeId ?? stores.firstOrNull?.id;
+    final storesAsync = ref.watch(backOfficeStoresProvider);
+    final stores = storesAsync.value ?? const [];
+    if (storesAsync.hasError && stores.isEmpty) {
+      return EmptyState(
+        icon: Icons.cloud_off_outlined,
+        message: l10n.commonError('${storesAsync.error}'),
+      );
+    }
+    if (storesAsync.isLoading && stores.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final storeId = stores.any((s) => s.id == _storeId)
+        ? _storeId
+        : stores.firstOrNull?.id;
+    if (storeId == null) {
+      return EmptyState(
+        icon: Icons.store_outlined,
+        message: l10n.adminNoStores,
+      );
+    }
     final canEdit =
         ref.watch(principalProvider).value?.can('settings.manage') ?? false;
 
@@ -33,7 +52,7 @@ class _StoreSettingsScreenState extends ConsumerState<StoreSettingsScreen> {
       padding: const EdgeInsets.all(AppSpacing.lg),
       children: [
         DropdownButtonFormField<String>(
-          key: const Key('settings-store'),
+          key: ValueKey('settings-store-$storeId'),
           initialValue: storeId,
           decoration: InputDecoration(labelText: l10n.stockStore),
           items: [
@@ -46,15 +65,13 @@ class _StoreSettingsScreenState extends ConsumerState<StoreSettingsScreen> {
           onChanged: (id) => setState(() => _storeId = id),
         ),
         const SizedBox(height: AppSpacing.lg),
-        if (storeId != null) ...[
-          _SettingsForm(
-            key: ValueKey('settings-$storeId'),
-            storeId: storeId,
-            canEdit: canEdit,
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          _PaymentMethods(storeId: storeId, canEdit: canEdit),
-        ],
+        _SettingsForm(
+          key: ValueKey('settings-$storeId'),
+          storeId: storeId,
+          canEdit: canEdit,
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        _PaymentMethods(storeId: storeId, canEdit: canEdit),
       ],
     );
   }
@@ -75,6 +92,14 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
   StoreSettingsDraft? _draft;
   bool _saving = false;
 
+  @override
+  void didUpdateWidget(covariant _SettingsForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.storeId != widget.storeId) {
+      _draft = null;
+    }
+  }
+
   Future<void> _save() async {
     final draft = _draft;
     if (draft == null || !_form.currentState!.validate()) return;
@@ -83,8 +108,10 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
     setState(() => _saving = true);
     try {
       await ref.read(posAdminProvider).saveStoreSettings(draft);
+      if (!mounted) return;
+      _draft = null;
       ref.invalidate(adminStoreSettingsProvider(widget.storeId));
-      if (mounted) AppToast.success(context, l10n.commonSaved);
+      AppToast.success(context, l10n.commonSaved);
     } on BackendException catch (e) {
       if (mounted) AppToast.error(context, l10n.commonError(e.message));
     } finally {
@@ -96,7 +123,7 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final loaded = ref.watch(adminStoreSettingsProvider(widget.storeId));
-    final d = _draft ??= loaded.value;
+    final d = _draft ??= loaded.value?.copy();
     if (d == null) {
       return loaded.hasError
           ? Text(l10n.commonError('${loaded.error}'))
@@ -380,7 +407,11 @@ class _PaymentMethods extends ConsumerWidget {
                           await ref
                               .read(posAdminProvider)
                               .setPaymentMethod(storeId, m, enabled: v);
-                          ref.invalidate(adminPaymentMethodsProvider(storeId));
+                          if (context.mounted) {
+                            ref.invalidate(
+                              adminPaymentMethodsProvider(storeId),
+                            );
+                          }
                         } on BackendException catch (e) {
                           if (context.mounted) {
                             AppToast.error(
@@ -392,6 +423,7 @@ class _PaymentMethods extends ConsumerWidget {
                       }
                     : null,
               ),
+            if (methods.hasError) Text(l10n.commonError('${methods.error}')),
             if (methods.isLoading)
               const Center(child: CircularProgressIndicator()),
           ],

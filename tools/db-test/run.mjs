@@ -18,7 +18,15 @@ const supabaseDir = resolve(here, '..', '..', 'supabase');
 const args = process.argv.slice(2);
 const migrateOnly = args.includes('--migrate-only');
 const onlyIndex = args.indexOf('--only');
-const only = onlyIndex >= 0 ? args[onlyIndex + 1] : null;
+let only = null;
+if (onlyIndex >= 0) {
+  const next = args[onlyIndex + 1];
+  if (!next || next.startsWith('-')) {
+    console.error('error: --only requires a non-empty filter value');
+    process.exit(1);
+  }
+  only = next;
+}
 
 const read = (path) => readFileSync(path, 'utf8');
 const sqlFiles = (dir, suffix) =>
@@ -73,6 +81,14 @@ await applyFile(db, join(here, 'pgtap-shim.sql'), { transaction: false });
 let tests = sqlFiles(join(supabaseDir, 'tests', 'database'), '.test.sql');
 // 000_* files install shared helpers, so they always run.
 if (only) tests = tests.filter((f) => basename(f).startsWith('000') || basename(f).includes(only));
+if (only && tests.filter((f) => !basename(f).startsWith('000')).length === 0) {
+  console.error(`error: --only "${only}" matched 0 test files`);
+  process.exit(1);
+}
+if (tests.length === 0) {
+  console.error('error: no database test files found');
+  process.exit(1);
+}
 
 let totalRun = 0;
 let totalFailed = 0;
@@ -103,17 +119,21 @@ for (const file of tests) {
   const run = lines.filter((l) => /^(ok|not ok) /.test(l)).length;
   const failed = lines.filter((l) => l.startsWith('not ok ')).length;
   const planLine = lines.find((l) => l.startsWith('1..'));
-  const planned = planLine ? Number(planLine.slice(3)) : null;
-  const planMismatch = planned !== null && planned !== run;
+  const planned = planLine ? Number(planLine.slice(3).trim()) : null;
+  const missingPlan = planned === null || !Number.isInteger(planned) || planned <= 0;
+  const noAssertions = run === 0;
+  const planMismatch = !missingPlan && planned !== run;
   totalRun += run;
 
-  if (crashed || failed > 0 || planMismatch) {
+  if (crashed || failed > 0 || missingPlan || noAssertions || planMismatch) {
     totalFailed += failed || 1;
     failedFiles.push(name);
     console.log(`\n✗ ${name}`);
     for (const line of lines) {
       if (line.startsWith('not ok ') || line.startsWith('# ')) console.log(`    ${line}`);
     }
+    if (missingPlan) console.log('    # missing or invalid TAP plan (expected 1..N with N > 0)');
+    if (noAssertions) console.log('    # 0 assertions ran');
     if (planMismatch) console.log(`    # planned ${planned} tests but ran ${run}`);
     if (crashed) console.log(`    crashed after ${run} assertions:\n    ${crashed}`);
   } else {

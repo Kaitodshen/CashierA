@@ -234,14 +234,17 @@ class ShiftOrder {
     this.items = const [],
   });
 
-  /// Reads an `order.upsert` payload. [refundedQuantities] maps order item
-  /// ids to the quantity refunded so far.
+  /// Reads an `order.upsert` payload. [refundedQuantities] and
+  /// [refundedAmounts] map order item ids to the quantity and amount refunded
+  /// so far. When [refundedAmounts] omits an item that has a refunded
+  /// quantity, the refunded net is prorated from its sold quantity.
   factory fromPayload(
     Map<String, dynamic> payload, {
     required String status,
     String? shiftId,
     String? voidedShiftId,
     Map<String, Qty> refundedQuantities = const {},
+    Map<String, Money> refundedAmounts = const {},
   }) {
     Money m(String key) => Money((payload[key] as num? ?? 0).toInt());
     return ShiftOrder(
@@ -271,16 +274,33 @@ class ShiftOrder {
         for (final raw in payload['items'] as List? ?? const [])
           () {
             final i = (raw as Map).cast<String, dynamic>();
+            final itemId = i['id'] as String?;
             final variant = i['variant_name'] as String?;
             final sold = Qty.parse(i['quantity'] as String);
-            final refunded = refundedQuantities[i['id']] ?? Qty.zero;
+            final refunded = refundedQuantities[itemId] ?? Qty.zero;
+            final rawNet = (i['net_amount'] as num).toInt();
+            final int refundedAmt;
+            if (itemId != null && refundedAmounts.containsKey(itemId)) {
+              refundedAmt = refundedAmounts[itemId]!.rupiah;
+            } else if (refunded.milli <= 0 || rawNet <= 0) {
+              refundedAmt = 0;
+            } else if (refunded.milli >= sold.milli || sold.milli <= 0) {
+              refundedAmt = rawNet;
+            } else {
+              refundedAmt = mulDivRoundHalfUp(
+                rawNet,
+                refunded.milli,
+                sold.milli,
+              );
+            }
+            final netAfter = rawNet - refundedAmt;
             return ShiftItem(
               variantId: i['variant_id'] as String,
               name: variant == null || variant == 'Default'
                   ? i['product_name'] as String
                   : '${i['product_name']} $variant',
               quantity: Qty(sold.milli - refunded.milli),
-              net: Money((i['net_amount'] as num).toInt()),
+              net: Money(netAfter < 0 ? 0 : netAfter),
             );
           }(),
       ],
@@ -511,12 +531,13 @@ class ShiftReport {
     final top =
         [
           for (final MapEntry(key: variant, value: v) in items.entries)
-            TopItem(
-              variantId: variant,
-              name: v.name,
-              quantity: Qty(v.milli),
-              net: v.net,
-            ),
+            if (v.milli > 0)
+              TopItem(
+                variantId: variant,
+                name: v.name,
+                quantity: Qty(v.milli),
+                net: v.net,
+              ),
         ]..sort((a, b) {
           final byQty = b.quantity.milli.compareTo(a.quantity.milli);
           return byQty != 0 ? byQty : a.name.compareTo(b.name);

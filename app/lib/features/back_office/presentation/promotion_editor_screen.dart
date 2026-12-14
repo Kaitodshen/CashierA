@@ -161,6 +161,9 @@ class PromotionDraft {
         if ((buyQuantity ?? 0) < 1 || (getQuantity ?? 0) < 1) {
           return (null, PromoProblem.quantity);
         }
+        if (maxApplications != null && maxApplications! < 1) {
+          return (null, PromoProblem.quantity);
+        }
         if (discount == null) return (null, PromoProblem.discount);
         rules = BuyXGetYRules(
           buyScope: buyScope.toScope(),
@@ -179,6 +182,9 @@ class PromotionDraft {
           return (null, PromoProblem.quantity);
         }
         if ((bundlePrice ?? 0) < 1) return (null, PromoProblem.price);
+        if (maxApplications != null && maxApplications! < 1) {
+          return (null, PromoProblem.quantity);
+        }
         rules = BundleRules(
           components: [
             for (final c in components)
@@ -208,6 +214,11 @@ class PromotionDraft {
       case PromoType.minPurchase:
         if ((minSubtotal ?? 0) < 1) return (null, PromoProblem.price);
         if (discount == null) return (null, PromoProblem.discount);
+        if (discount is PercentDiscount &&
+            maxDiscount != null &&
+            maxDiscount! < 1) {
+          return (null, PromoProblem.price);
+        }
         rules = MinPurchaseRules(
           minSubtotal: minSubtotal!,
           discount: discount!,
@@ -277,6 +288,14 @@ class _PromotionEditorScreenState extends ConsumerState<PromotionEditorScreen> {
   PromotionDraft? _draft;
   bool _saving = false;
 
+  @override
+  void didUpdateWidget(covariant PromotionEditorScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.promotionId != widget.promotionId) {
+      _draft = null;
+    }
+  }
+
   Future<void> _save() async {
     final l10n = context.l10n;
     final (promotion, problem) = _draft!.toPromotion();
@@ -287,8 +306,8 @@ class _PromotionEditorScreenState extends ConsumerState<PromotionEditorScreen> {
     setState(() => _saving = true);
     try {
       await ref.read(posAdminProvider).savePromotion(promotion!);
-      ref.invalidate(adminPromotionsProvider);
       if (!mounted) return;
+      ref.invalidate(adminPromotionsProvider);
       AppToast.success(context, l10n.commonSaved);
       context.go(AppRoutes.adminPromotions);
     } on BackendException catch (e) {
@@ -306,6 +325,9 @@ class _PromotionEditorScreenState extends ConsumerState<PromotionEditorScreen> {
         _draft = PromotionDraft.empty();
       } else {
         final all = ref.watch(adminPromotionsProvider);
+        if (all.hasError) {
+          return Center(child: Text(l10n.commonError('${all.error}')));
+        }
         final found = all.value?.where((p) => p.id == widget.promotionId);
         if (found == null) {
           return const Center(child: CircularProgressIndicator());
@@ -334,7 +356,7 @@ class _PromotionEditorScreenState extends ConsumerState<PromotionEditorScreen> {
             ? TimeOfDay(hour: start ? 14 : 16, minute: 0)
             : TimeOfDay(hour: current ~/ 60, minute: current % 60),
       );
-      if (picked == null) return;
+      if (picked == null || !mounted) return;
       setState(() {
         final m = picked.hour * 60 + picked.minute;
         start ? d.startMinute = m : d.endMinute = m;
@@ -343,13 +365,24 @@ class _PromotionEditorScreenState extends ConsumerState<PromotionEditorScreen> {
 
     Future<void> pickDate({required bool start}) async {
       final now = DateTime.now();
+      final firstDate = DateTime(now.year - 1);
+      final lastDate = DateTime(now.year + 5);
+      final raw = start
+          ? d.startsAt?.toLocal()
+          : d.endsAt?.toLocal().subtract(const Duration(days: 1));
+      final candidate = raw ?? now;
+      final initialDate = candidate.isBefore(firstDate)
+          ? firstDate
+          : candidate.isAfter(lastDate)
+          ? lastDate
+          : candidate;
       final picked = await showDatePicker(
         context: context,
-        initialDate: (start ? d.startsAt : d.endsAt)?.toLocal() ?? now,
-        firstDate: DateTime(now.year - 1),
-        lastDate: DateTime(now.year + 5),
+        initialDate: initialDate,
+        firstDate: firstDate,
+        lastDate: lastDate,
       );
-      if (picked == null) return;
+      if (picked == null || !mounted) return;
       setState(() {
         if (start) {
           d.startsAt = picked;
@@ -383,18 +416,39 @@ class _PromotionEditorScreenState extends ConsumerState<PromotionEditorScreen> {
       Key? key,
       bool money = false,
       String? helper,
+      bool positiveOptional = false,
     }) => TextFormField(
       key: key,
       initialValue: value?.toString() ?? '',
       keyboardType: TextInputType.number,
+      autovalidateMode: positiveOptional
+          ? AutovalidateMode.onUserInteraction
+          : AutovalidateMode.disabled,
       decoration: InputDecoration(
         labelText: label,
         helperText: helper,
         prefixText: money ? 'Rp ' : null,
       ),
-      onChanged: (v) => onChanged(
-        v.trim().isEmpty ? null : (money ? parseRupiah(v) : int.tryParse(v)),
-      ),
+      validator: positiveOptional
+          ? (v) {
+              final t = (v ?? '').trim();
+              if (t.isEmpty) return null;
+              final parsed = money ? parseRupiah(t) : int.tryParse(t);
+              if (parsed == null || parsed < 1) {
+                return money ? l10n.validationMoney : l10n.promoProblemQuantity;
+              }
+              return null;
+            }
+          : null,
+      onChanged: (v) {
+        final t = v.trim();
+        if (t.isEmpty) {
+          onChanged(null);
+          return;
+        }
+        final parsed = money ? parseRupiah(t) : int.tryParse(t);
+        onChanged(parsed ?? (positiveOptional ? 0 : null));
+      },
     );
 
     final rules = switch (d.type) {
@@ -445,6 +499,7 @@ class _PromotionEditorScreenState extends ConsumerState<PromotionEditorScreen> {
           d.maxApplications,
           (v) => d.maxApplications = v,
           helper: l10n.promoUnlimitedHint,
+          positiveOptional: true,
         ),
       ],
       PromoType.bundle => [
@@ -499,6 +554,7 @@ class _PromotionEditorScreenState extends ConsumerState<PromotionEditorScreen> {
           d.maxApplications,
           (v) => d.maxApplications = v,
           helper: l10n.promoUnlimitedHint,
+          positiveOptional: true,
         ),
       ],
       PromoType.tieredQty => [
@@ -573,12 +629,14 @@ class _PromotionEditorScreenState extends ConsumerState<PromotionEditorScreen> {
             d.maxDiscount,
             (v) => d.maxDiscount = v,
             money: true,
+            positiveOptional: true,
           ),
       ],
     };
 
     return Scaffold(
       body: ListView(
+        key: ValueKey(d.id),
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg,
           AppSpacing.lg,
@@ -898,7 +956,7 @@ class ScopeField extends StatelessWidget {
                   context: context,
                   builder: (_) => _ScopeDialog(scope: scope, options: options!),
                 );
-                onChanged();
+                if (context.mounted) onChanged();
               },
         child: Row(
           children: [

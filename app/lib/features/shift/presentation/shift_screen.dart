@@ -115,36 +115,41 @@ class _CashMovementDialogState extends State<_CashMovementDialog> {
 
 /// The terminal's shift: the live X report, cash in/out, the drawer, and
 /// closing. Earlier shifts open their Z report.
-class ShiftScreen extends ConsumerWidget {
+class ShiftScreen extends ConsumerStatefulWidget {
   const new({super.key});
 
-  Future<void> _movement(
-    BuildContext context,
-    WidgetRef ref,
-    ShiftRow shift, {
-    required bool isIn,
-  }) async {
+  @override
+  ConsumerState<ShiftScreen> createState() => _ShiftScreenState();
+}
+
+class _ShiftScreenState extends ConsumerState<ShiftScreen> {
+  bool _busy = false;
+
+  Future<void> _movement(ShiftRow shift, {required bool isIn}) async {
+    if (_busy) return;
     final l10n = context.l10n;
     final ctx = ref.read(saleContextProvider);
     if (ctx == null) return;
-    final input = await showCashMovementDialog(context, isIn: isIn);
-    if (input == null || !context.mounted) return;
-    final (amount, reason) = input;
-    // The drawer opens for the cash: the same approval as a no-sale open.
-    StaffMember? approver;
-    if (!ctx.staff.can('pos.open_drawer')) {
-      approver = await showApprovalDialog(
-        context,
-        permission: 'pos.open_drawer',
-        reason: l10n.cashMovementApproval(
-          isIn ? l10n.shiftCashIn : l10n.shiftCashOut,
-          amount.format(),
-          reason,
-        ),
-      );
-      if (approver == null || !context.mounted) return;
-    }
+    setState(() => _busy = true);
     try {
+      final input = await showCashMovementDialog(context, isIn: isIn);
+      if (input == null || !mounted) return;
+      final (amount, reason) = input;
+      // The drawer opens for the cash: the same approval as a no-sale open.
+      StaffMember? approver;
+      if (!ctx.staff.can('pos.open_drawer')) {
+        approver = await showApprovalDialog(
+          context,
+          permission: 'pos.open_drawer',
+          reason: l10n.cashMovementApproval(
+            isIn ? l10n.shiftCashIn : l10n.shiftCashOut,
+            amount.format(),
+            reason,
+          ),
+        );
+        if (approver == null || !mounted) return;
+      }
+      final sync = ref.read(syncSchedulerProvider.notifier);
       await ref
           .read(shiftServiceProvider)
           .cashMovement(
@@ -156,8 +161,8 @@ class ShiftScreen extends ConsumerWidget {
             config: ctx.config,
             approver: approver,
           );
-      ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
-      if (!context.mounted) return;
+      sync.syncNow().ignore();
+      if (!mounted) return;
       AppToast.success(
         context,
         l10n.shiftMovementSaved(
@@ -167,12 +172,14 @@ class ShiftScreen extends ConsumerWidget {
       );
       await openDrawerIfAny(context, ref);
     } on Exception catch (e) {
-      if (context.mounted) AppToast.error(context, posErrorText(l10n, e));
+      if (mounted) AppToast.error(context, posErrorText(l10n, e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
     final config = ref.watch(posConfigProvider).value;
     final open = ref.watch(openShiftProvider).value;
@@ -247,15 +254,17 @@ class ShiftScreen extends ConsumerWidget {
                     if (staff?.can('shift.cash_movement') ?? false) ...[
                       OutlinedButton.icon(
                         key: const Key('shift-cash-in'),
-                        onPressed: () =>
-                            _movement(context, ref, open, isIn: true),
+                        onPressed: _busy
+                            ? null
+                            : () => _movement(open, isIn: true),
                         icon: const Icon(Icons.south_west),
                         label: Text(l10n.shiftCashIn),
                       ),
                       OutlinedButton.icon(
                         key: const Key('shift-cash-out'),
-                        onPressed: () =>
-                            _movement(context, ref, open, isIn: false),
+                        onPressed: _busy
+                            ? null
+                            : () => _movement(open, isIn: false),
                         icon: const Icon(Icons.north_east),
                         label: Text(l10n.shiftCashOut),
                       ),

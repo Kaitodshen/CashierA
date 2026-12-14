@@ -35,5 +35,20 @@ void main() {
       expect(() => divRoundHalfUp(-1, 2), throwsArgumentError);
       expect(() => divRoundHalfUp(1, 0), throwsArgumentError);
     });
+
+    test('handles large numerators without 2*n overflow', () {
+      // Near 64-bit max where 2 * numerator would overflow.
+      const big = (1 << 62) - 1;
+      expect(divRoundHalfUp(big, 2), 1 << 61);
+      expect(divRoundHalfUp(big, big), 1);
+      expect(
+        mulDivRoundHalfUp(10000000000, 10000000000, 30000000000),
+        3333333333,
+      );
+      expect(
+        mulDivRoundHalfUp(10000000000, 20000000000, 30000000000),
+        6666666667,
+      );
+    });
   });
 }

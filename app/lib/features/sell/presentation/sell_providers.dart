@@ -127,21 +127,23 @@ class CartController extends _$CartController {
     } else {
       lines.add(line);
     }
-    state = state.copyWith(lines: lines);
+    state = state.copyWith(lines: lines, clearApproval: true);
   }
 
   void setQuantity(String lineId, Qty quantity) {
     if (quantity.milli <= 0) return remove(lineId);
-    _update(lineId, (l) => l.copyWith(quantity: quantity));
+    _update(lineId, (l) => l.copyWith(quantity: quantity), clearApproval: true);
   }
 
   void step(String lineId, int delta) {
-    final line = state.lines.firstWhere((l) => l.id == lineId);
+    final line = state.lines.where((l) => l.id == lineId).firstOrNull;
+    if (line == null) return;
     setQuantity(lineId, Qty(line.quantity.milli + delta * 1000));
   }
 
   void remove(String lineId) => state = state.copyWith(
     lines: state.lines.where((l) => l.id != lineId).toList(),
+    clearApproval: true,
   );
 
   void setLineDiscount(String lineId, DiscountSpec? discount) => _update(
@@ -149,6 +151,7 @@ class CartController extends _$CartController {
     (l) => discount == null
         ? l.copyWith(clearDiscount: true)
         : l.copyWith(manualDiscount: discount),
+    clearApproval: true,
   );
 
   void setLineNote(String lineId, String note) => _update(
@@ -159,25 +162,39 @@ class CartController extends _$CartController {
   );
 
   void setBillDiscount(DiscountSpec? discount) => state = discount == null
-      ? state.copyWith(clearBillDiscount: true)
-      : state.copyWith(billDiscount: discount);
+      ? state.copyWith(clearBillDiscount: true, clearApproval: true)
+      : state.copyWith(billDiscount: discount, clearApproval: true);
 
   /// Records who approved the manual discounts (or clears it).
   void setApprover(String? employeeId) => state = employeeId == null
       ? state.copyWith(clearApproval: true)
       : state.copyWith(approvedBy: employeeId);
 
-  void setCustomer(CartCustomer? customer) => state = customer == null
-      ? state.copyWith(clearCustomer: true)
-      : state.copyWith(customer: customer);
+  void setCustomer(CartCustomer? customer) {
+    if (customer == null) {
+      state = state.copyWith(clearCustomer: true, clearApproval: true);
+      return;
+    }
+    final changed = customer.id != state.customer?.id;
+    state = state.copyWith(
+      customer: customer,
+      pointsToRedeem: changed ? 0 : state.pointsToRedeem,
+      clearApproval: changed,
+    );
+  }
 
   void setVoucher(String? code) => state = code == null
-      ? state.copyWith(clearVoucher: true)
-      : state.copyWith(voucherCode: code.trim().toUpperCase());
+      ? state.copyWith(clearVoucher: true, clearApproval: true)
+      : state.copyWith(
+          voucherCode: code.trim().toUpperCase(),
+          clearApproval: true,
+        );
 
   /// Points to spend on this bill (0 removes them).
-  void setPointsToRedeem(int points) =>
-      state = state.copyWith(pointsToRedeem: points < 0 ? 0 : points);
+  void setPointsToRedeem(int points) => state = state.copyWith(
+    pointsToRedeem: points < 0 ? 0 : points,
+    clearApproval: true,
+  );
 
   void resume(LocalOrderRow order) => state = Cart.fromJson(
     (jsonDecode(order.cartJson) as Map).cast<String, dynamic>(),
@@ -209,13 +226,17 @@ class CartController extends _$CartController {
   /// Back to a takeaway bill.
   void clearTable() => state = state.copyWith(clearTable: true);
 
-  void _update(String lineId, CartLine Function(CartLine) change) =>
-      state = state.copyWith(
-        lines: [
-          for (final l in state.lines)
-            if (l.id == lineId) change(l) else l,
-        ],
-      );
+  void _update(
+    String lineId,
+    CartLine Function(CartLine) change, {
+    bool clearApproval = false,
+  }) => state = state.copyWith(
+    lines: [
+      for (final l in state.lines)
+        if (l.id == lineId) change(l) else l,
+    ],
+    clearApproval: clearApproval,
+  );
 }
 
 /// The voucher entered on the cart, looked up in the local mirror.
@@ -254,6 +275,7 @@ Bill? currentBill(Ref ref, DiscountLabels labels) {
         : PointsRedemption(
             points: cart.pointsToRedeem,
             pointValue: config.business.loyalty.pointValue,
+            minRedeemPoints: config.business.loyalty.minRedeemPoints,
           ),
     now: now.toUtc(),
     labels: labels,

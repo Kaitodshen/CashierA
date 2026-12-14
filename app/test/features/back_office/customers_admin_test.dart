@@ -16,6 +16,8 @@ class FakeCustomersAdmin implements CustomersAdminRepository {
   int balance = 120;
   final adjustments = <(int, String)>[];
   LoyaltySettings? saved;
+  AdminCustomer? savedCustomer;
+  List<KasbonOverviewRow>? kasbonRows;
 
   @override
   Future<int> adjustPoints(String customerId, int points, String note) async {
@@ -29,28 +31,32 @@ class FakeCustomersAdmin implements CustomersAdminRepository {
   ];
 
   @override
-  Future<List<KasbonOverviewRow>> kasbonOverview({String? storeId}) async => [
-    KasbonOverviewRow.fromJson({
-      'store_name': 'Pusat',
-      'customer_id': 'c-4',
-      'customer_name': 'Toko Berkah Jaya',
-      'customer_phone': '081200000004',
-      'kasbon_limit': 20000,
-      'open_count': 2,
-      'outstanding': 27000,
-      'overdue': 7000,
-      'oldest_due': '2026-11-01',
-    }),
-    KasbonOverviewRow.fromJson({
-      'store_name': 'Pusat',
-      'customer_id': 'c-2',
-      'customer_name': 'Rudi Hartono',
-      'open_count': 1,
-      'outstanding': 10000,
-      'overdue': 0,
-      'oldest_due': '2026-12-01',
-    }),
-  ];
+  Future<List<KasbonOverviewRow>> kasbonOverview({String? storeId}) async =>
+      kasbonRows ??
+      [
+        KasbonOverviewRow.fromJson({
+          'store_id': 's-1',
+          'store_name': 'Pusat',
+          'customer_id': 'c-4',
+          'customer_name': 'Toko Berkah Jaya',
+          'customer_phone': '081200000004',
+          'kasbon_limit': 20000,
+          'open_count': 2,
+          'outstanding': 27000,
+          'overdue': 7000,
+          'oldest_due': '2026-11-01',
+        }),
+        KasbonOverviewRow.fromJson({
+          'store_id': 's-1',
+          'store_name': 'Pusat',
+          'customer_id': 'c-2',
+          'customer_name': 'Rudi Hartono',
+          'open_count': 1,
+          'outstanding': 10000,
+          'overdue': 0,
+          'oldest_due': '2026-12-01',
+        }),
+      ];
 
   @override
   Future<LoyaltySettings> loyaltySettings() async => LoyaltySettings(
@@ -65,7 +71,9 @@ class FakeCustomersAdmin implements CustomersAdminRepository {
   String newId() => 'c-new';
 
   @override
-  Future<void> save(AdminCustomer c, {required bool isNew}) async {}
+  Future<void> save(AdminCustomer c, {required bool isNew}) async {
+    savedCustomer = c;
+  }
 
   @override
   Future<void> saveLoyaltySettings(LoyaltySettings s) async => saved = s;
@@ -77,6 +85,7 @@ class FakeCustomersAdmin implements CustomersAdminRepository {
           'id': customerId,
           'code': 'C000001',
           'name': 'Sari Wulandari',
+          'email': 'sari@example.com',
           'points_balance': balance,
           'is_active': true,
         },
@@ -244,5 +253,67 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const Key('loyalty-save')), findsNothing);
+  });
+
+  testWidgets(
+    'editing customer from statement preserves email and caps limit',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(1200, 1600)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final fake = FakeCustomersAdmin();
+      await tester.pumpWidget(
+        app(fake, const AdminCustomerScreen(customerId: 'c-1')),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('admin-customer-edit')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('admin-customer-limit')),
+        '123456789012345',
+      );
+      await tester.tap(find.byKey(const Key('admin-customer-save')));
+      await tester.pumpAndSettle();
+
+      expect(fake.savedCustomer, isNotNull);
+      expect(fake.savedCustomer!.email, 'sari@example.com');
+      expect(fake.savedCustomer!.kasbonLimit!.rupiah, 123456789012);
+      await tester.pump(const Duration(seconds: 5));
+    },
+  );
+
+  testWidgets('kasbon overview handles same customer across multiple stores', (
+    tester,
+  ) async {
+    final fake = FakeCustomersAdmin()
+      ..kasbonRows = [
+        KasbonOverviewRow.fromJson({
+          'store_id': 's-1',
+          'store_name': 'Pusat',
+          'customer_id': 'c-1',
+          'customer_name': 'Sari Wulandari',
+          'open_count': 1,
+          'outstanding': 10000,
+          'overdue': 0,
+          'oldest_due': '2026-12-01',
+        }),
+        KasbonOverviewRow.fromJson({
+          'store_id': 's-2',
+          'store_name': 'Bekasi',
+          'customer_id': 'c-1',
+          'customer_name': 'Sari Wulandari',
+          'open_count': 1,
+          'outstanding': 15000,
+          'overdue': 0,
+          'oldest_due': '2026-12-02',
+        }),
+      ];
+    await tester.pumpWidget(app(fake, const AdminKasbonScreen()));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('admin-kasbon-s-1-c-1')), findsOneWidget);
+    expect(find.byKey(const Key('admin-kasbon-s-2-c-1')), findsOneWidget);
   });
 }

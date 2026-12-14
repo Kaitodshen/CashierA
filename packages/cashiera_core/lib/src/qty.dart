@@ -13,11 +13,17 @@ extension type const Qty(int milli) {
       throw FormatException('Not a quantity with up to 3 decimals', text);
     }
     final negative = match.group(1) == '-';
-    final whole = int.parse(match.group(2)!);
+    final whole = int.tryParse(match.group(2)!);
+    if (whole == null || whole > maxWhole) {
+      throw FormatException('Quantity exceeds maximum', text);
+    }
     final fraction = (match.group(3) ?? '').padRight(3, '0');
     final milli = whole * 1000 + int.parse(fraction);
     return Qty(negative ? -milli : milli);
   }
+
+  /// Maximum whole units stored in Postgres `numeric(14,3)`.
+  static const maxWhole = 99999999999;
 
   /// Nothing.
   static const zero = Qty(0);
@@ -50,6 +56,6 @@ extension type const Qty(int milli) {
     if (milli < 0 || unitPrice.rupiah < 0) {
       throw ArgumentError('Quantity and price must not be negative');
     }
-    return Money(divRoundHalfUp(unitPrice.rupiah * milli, 1000));
+    return Money(mulDivRoundHalfUp(unitPrice.rupiah, milli, 1000));
   }
 }

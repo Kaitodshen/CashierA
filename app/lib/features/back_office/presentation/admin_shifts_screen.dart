@@ -20,6 +20,15 @@ import 'package:printing/printing.dart';
 final _day = DateFormat('dd/MM/yyyy');
 final _dayTime = DateFormat('dd/MM HH:mm');
 
+/// Strips filename-unsafe characters on Windows/macOS/Linux.
+String sanitizeFileName(String raw) {
+  final cleaned = raw
+      .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  return cleaned.isEmpty ? 'report' : cleaned;
+}
+
 /// The last [days] days up to today, as dates.
 DateTimeRange lastDays(int days) {
   final now = clock.now();
@@ -71,7 +80,7 @@ class PeriodFilter extends StatelessWidget {
         lastDate: clock.now().add(const Duration(days: 1)),
         initialDateRange: value,
       );
-      if (picked != null) onChanged(picked);
+      if (picked != null && context.mounted) onChanged(picked);
     },
     icon: const Icon(Icons.date_range),
     label: Text(
@@ -214,16 +223,14 @@ class AdminShiftReportScreen extends ConsumerWidget {
         ),
         footer: l10n.reportPrintedAt(_dayTime.format(clock.now())),
       );
-      final name =
-          '${reportTitle(l10n, report)} '
-          '${report.storeName ?? ''} ${report.businessDate ?? ''}';
+      final name = sanitizeFileName(
+        '${reportTitle(l10n, report)} '
+        '${report.storeName ?? ''} ${report.businessDate ?? ''}',
+      );
       if (share) {
-        await Printing.sharePdf(bytes: bytes, filename: '${name.trim()}.pdf');
+        await Printing.sharePdf(bytes: bytes, filename: '$name.pdf');
       } else {
-        await Printing.layoutPdf(
-          name: name.trim(),
-          onLayout: (_) async => bytes,
-        );
+        await Printing.layoutPdf(name: name, onLayout: (_) async => bytes);
       }
     } on Exception catch (e) {
       if (context.mounted) AppToast.error(context, l10n.commonError('$e'));

@@ -1,13 +1,16 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:cashiera/core/database/app_database.dart';
 import 'package:cashiera/core/database/tables.dart';
+import 'package:cashiera/core/sync/supabase_sync_transport.dart';
 import 'package:cashiera/core/sync/sync_engine.dart';
 import 'package:cashiera/core/sync/sync_transport.dart';
 import 'package:clock/clock.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Answers queued per entity, in order; records what was sent.
 class FakeTransport implements SyncTransport {
@@ -18,8 +21,13 @@ class FakeTransport implements SyncTransport {
   Future<SyncResponse> push(SyncQueueEntry item) async {
     sent.add(item.clientUuid);
     final next = answers.isEmpty ? const SyncApplied({}) : answers.removeAt(0);
+    if (next is Future<SyncResponse> Function(SyncQueueEntry)) {
+      return await next(item);
+    }
+    if (next is SyncResponse) return next;
     if (next is Exception) throw next;
-    return next as SyncResponse;
+    if (next is Error) throw next;
+    throw StateError('Unexpected fake answer: $next');
   }
 }
 
@@ -234,4 +242,130 @@ void main() {
 
   // Keep the drift import used even if helpers change.
   test('drift value helper', () => expect(const Value(1).present, isTrue));
+
+  test('permanent errors mark failed without stalling FIFO queue', () async {
+    await at(t0, () async {
+      await enqueue('bad-format');
+      await enqueue('bad-perm');
+      await enqueue('good');
+    });
+    transport.answers.addAll([
+      const FormatException('bad json'),
+      const SyncPermanentException('22P02', 'invalid input syntax'),
+      const SyncApplied({}),
+    ]);
+    final summary = await at(t0, engine.runOnce);
+    expect(summary.failed, 2);
+    expect(summary.sent, 1);
+    expect(summary.stoppedByTransientError, isFalse);
+    expect((await row('bad-format')).status, SyncStatus.failed);
+    expect((await row('bad-perm')).status, SyncStatus.failed);
+    expect((await row('good')).status, SyncStatus.done);
+  });
+
+  test(
+    'isPermanentPostgrestError distinguishes 4xx/SQLSTATE from 5xx/deadlock',
+    () {
+      expect(
+        isPermanentPostgrestError(
+          const PostgrestException(message: 'bad uuid', code: '22P02'),
+        ),
+        isTrue,
+      );
+      expect(
+        isPermanentPostgrestError(
+          const PostgrestException(message: 'missing fn', code: 'PGRST202'),
+        ),
+        isTrue,
+      );
+      expect(
+        isPermanentPostgrestError(
+          const PostgrestException(message: 'denied', code: '42501'),
+        ),
+        isTrue,
+      );
+      expect(
+        isPermanentPostgrestError(
+          const PostgrestException(message: 'unauthorized', code: '401'),
+        ),
+        isTrue,
+      );
+      expect(
+        isPermanentPostgrestError(
+          const PostgrestException(message: 'deadlock', code: '40P01'),
+        ),
+        isFalse,
+      );
+      expect(
+        isPermanentPostgrestError(
+          const PostgrestException(message: 'unavailable', code: '503'),
+        ),
+        isFalse,
+      );
+    },
+  );
+
+  test('revocation error stops run and flags deviceRevoked', () async {
+    await at(t0, () async {
+      await enqueue('a');
+      await enqueue('b');
+    });
+    transport.answers.add(
+      const SyncRejected(code: 'not_a_member', message: 'device revoked'),
+    );
+    final summary = await at(t0, engine.runOnce);
+    expect(summary.deviceRevoked, isTrue);
+    expect(summary.failed, 1);
+    expect(transport.sent, ['a'], reason: 'stops immediately on revocation');
+    expect((await row('b')).status, SyncStatus.pending);
+  });
+
+  test('retry backoff is computed from post-failure clock time', () async {
+    var current = t0;
+    await withClock(Clock(() => current), () async {
+      await enqueue('slow');
+      transport.answers.add((SyncQueueEntry _) async {
+        // Simulate a 20-second request timeout before failing.
+        current = current.add(const Duration(seconds: 20));
+        throw const SyncTransientException('timeout');
+      });
+      await engine.runOnce();
+      final r = await row('slow');
+      expect(r.nextAttemptAt, t0.add(const Duration(seconds: 22)));
+    });
+  });
+
+  test('runOnce waits for recoverInterrupted to preserve FIFO order', () async {
+    await at(t0, () async {
+      await enqueue('first');
+      await enqueue('second');
+    });
+    await db.syncQueueDao.markSyncing((await row('first')).id);
+    // Start recovery and runOnce concurrently: runOnce must wait for recovery
+    // so 'first' is sent before 'second'.
+    final recoverFuture = engine.recoverInterrupted();
+    final runFuture = at(t0, engine.runOnce);
+    await Future.wait([recoverFuture, runFuture]);
+    expect(transport.sent, ['first', 'second']);
+  });
+
+  test('recoverInterrupted waits for in-flight runOnce', () async {
+    await at(t0, () => enqueue('active'));
+    final started = Completer<void>();
+    final finish = Completer<SyncResponse>();
+    transport.answers.add((SyncQueueEntry _) {
+      started.complete();
+      return finish.future;
+    });
+    final runFuture = at(t0, engine.runOnce);
+    await started.future;
+    // Call recoverInterrupted while 'active' is SYNCING in-flight.
+    final recoverFuture = engine.recoverInterrupted();
+    // Give microtasks a chance to run; 'active' must remain SYNCING.
+    await Future<void>.delayed(Duration.zero);
+    expect((await row('active')).status, SyncStatus.syncing);
+    finish.complete(const SyncApplied({}));
+    await Future.wait([runFuture, recoverFuture]);
+    expect((await row('active')).status, SyncStatus.done);
+  });
 }

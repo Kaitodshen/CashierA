@@ -25,12 +25,12 @@ class KasbonDebt {
 
   /// Whole days after the due date on [today] (0 when not late yet).
   int daysLate(DateTime today) {
-    final due = DateTime.utc(dueDate.year, dueDate.month, dueDate.day);
-    final day = DateTime.utc(today.year, today.month, today.day);
-    final days = day.difference(due).inDays;
+    final days = _calendarDate(today).difference(_calendarDate(dueDate)).inDays;
     return days > 0 ? days : 0;
   }
 }
+
+DateTime _calendarDate(DateTime d) => DateTime.utc(d.year, d.month, d.day);
 
 Money totalOutstanding(Iterable<KasbonDebt> debts) =>
     debts.fold(Money.zero, (a, d) => a + d.remaining);
@@ -67,7 +67,8 @@ RepaymentPlan allocateRepayment(List<KasbonDebt> debts, Money amount) {
         for (final d in debts)
           if (!d.isSettled) d,
       ]..sort((a, b) {
-        final byDue = a.dueDate.compareTo(b.dueDate);
+        final byDue = _calendarDate(a.dueDate)
+            .compareTo(_calendarDate(b.dueDate));
         return byDue != 0 ? byDue : a.orderId.compareTo(b.orderId);
       });
   final before = totalOutstanding(open);

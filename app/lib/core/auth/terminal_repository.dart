@@ -19,13 +19,23 @@ class TerminalRepository {
   final AppDatabase _db;
 
   /// Saves the pairing, store and roster together: a half-paired terminal
-  /// (device row but no staff) can't happen.
+  /// (device row but no staff) can't happen. When pairing to a different
+  /// store/device (or after unpairing), clears stale outbox rows and counters
+  /// so prior store payloads never leak or push under the new session.
   Future<void> savePairing(
     PairedDevice device,
     StoreSnapshot store,
     List<StaffMember> roster,
   ) => _db.transaction(() async {
-    await _db.clearTerminalData();
+    final previous = await _db.select(_db.localDevice).getSingleOrNull();
+    final sameDevice =
+        previous != null &&
+        previous.deviceId == device.deviceId &&
+        previous.storeId == device.storeId;
+    await _db.clearTerminalData(
+      clearOutbox: !sameDevice,
+      clearCounters: !sameDevice,
+    );
     await _db
         .into(_db.localDevice)
         .insert(

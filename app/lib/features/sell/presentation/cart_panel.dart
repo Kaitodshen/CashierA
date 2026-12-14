@@ -61,17 +61,20 @@ Future<bool> ensureDiscountApproval(BuildContext context, WidgetRef ref) async {
   return true;
 }
 
-class CartPanel extends ConsumerWidget {
+class CartPanel extends ConsumerStatefulWidget {
   const new({this.inSheet = false, super.key});
 
   /// Shown in the phone layout's bottom sheet (closed before paying).
   final bool inSheet;
 
-  Future<void> _lineMenu(
-    BuildContext context,
-    WidgetRef ref,
-    CartLine line,
-  ) async {
+  @override
+  ConsumerState<CartPanel> createState() => _CartPanelState();
+}
+
+class _CartPanelState extends ConsumerState<CartPanel> {
+  bool _busy = false;
+
+  Future<void> _lineMenu(CartLine line) async {
     final l10n = context.l10n;
     final controller = ref.read(cartControllerProvider.notifier);
     final staff = ref.read(sessionControllerProvider).value?.staff;
@@ -115,7 +118,7 @@ class CartPanel extends ConsumerWidget {
         ),
       ),
     );
-    if (!context.mounted) return;
+    if (!mounted) return;
     switch (action) {
       case 'qty':
         final qty = await showQuantityDialog(
@@ -139,7 +142,7 @@ class CartPanel extends ConsumerWidget {
             spec == const FixedDiscount(0) ? null : spec,
           )
           ..setApprover(null);
-        if (context.mounted) await ensureDiscountApproval(context, ref);
+        if (mounted) await ensureDiscountApproval(context, ref);
       case 'note':
         final note = await showTextDialog(
           context,
@@ -153,7 +156,7 @@ class CartPanel extends ConsumerWidget {
     }
   }
 
-  Future<void> _billDiscount(BuildContext context, WidgetRef ref) async {
+  Future<void> _billDiscount() async {
     final l10n = context.l10n;
     final controller = ref.read(cartControllerProvider.notifier);
     final spec = await showDiscountDialog(
@@ -165,10 +168,10 @@ class CartPanel extends ConsumerWidget {
     controller
       ..setBillDiscount(spec == const FixedDiscount(0) ? null : spec)
       ..setApprover(null);
-    if (context.mounted) await ensureDiscountApproval(context, ref);
+    if (mounted) await ensureDiscountApproval(context, ref);
   }
 
-  Future<void> _voucher(BuildContext context, WidgetRef ref) async {
+  Future<void> _voucher() async {
     final l10n = context.l10n;
     final controller = ref.read(cartControllerProvider.notifier);
     final current = ref.read(cartControllerProvider).voucherCode;
@@ -184,11 +187,11 @@ class CartPanel extends ConsumerWidget {
       tooShort: l10n.voucherCodeShort,
       upperCase: true,
     );
-    if (code == null || code.isEmpty) return;
+    if (code == null || code.isEmpty || !mounted) return;
     final voucher = await ref
         .read(posConfigRepositoryProvider)
         .findVoucher(code);
-    if (!context.mounted) return;
+    if (!mounted) return;
     if (voucher == null) {
       AppToast.error(context, l10n.voucherUnknown(code.toUpperCase()));
       return;
@@ -196,37 +199,51 @@ class CartPanel extends ConsumerWidget {
     controller.setVoucher(voucher.code);
   }
 
-  Future<void> _hold(BuildContext context, WidgetRef ref) async {
+  Future<void> _hold() async {
+    if (_busy) return;
     final l10n = context.l10n;
-    final ctx = ref.read(saleContextProvider);
-    final bill = ref.read(currentBillProvider(discountLabels(l10n)));
-    if (ctx == null || bill == null) return;
-    if (!await ensureDiscountApproval(context, ref)) return;
-    final cart = ref.read(cartControllerProvider);
+    if (ref.read(saleContextProvider) == null) return;
+    setState(() => _busy = true);
     try {
+      if (!await ensureDiscountApproval(context, ref)) return;
+      if (!mounted) return;
+      final ctx = ref.read(saleContextProvider);
+      final bill = ref.read(currentBillProvider(discountLabels(l10n)));
+      final cart = ref.read(cartControllerProvider);
+      if (ctx == null || bill == null || cart.isEmpty) return;
+      final cartController = ref.read(cartControllerProvider.notifier);
+      final sync = ref.read(syncSchedulerProvider.notifier);
       final held = await ref
           .read(orderServiceProvider)
           .hold(cart: cart, bill: bill, ctx: ctx);
-      ref.read(cartControllerProvider.notifier).clear();
-      ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
-      if (context.mounted) {
+      cartController.clear();
+      sync.syncNow().ignore();
+      if (mounted) {
         AppToast.success(context, l10n.sellHeld(held.orderNumber!));
-        if (inSheet) Navigator.of(context).pop();
+        if (widget.inSheet) Navigator.of(context).pop();
       }
     } on PosPermissionException catch (e) {
-      if (context.mounted) AppToast.error(context, l10n.commonError('$e'));
+      if (mounted) AppToast.error(context, l10n.commonError('$e'));
     } on PosStateException catch (e) {
-      if (context.mounted) AppToast.error(context, posErrorText(l10n, e));
+      if (mounted) AppToast.error(context, posErrorText(l10n, e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _sendToKitchen(BuildContext context, WidgetRef ref) async {
-    if (await sendToKitchen(context, ref) && inSheet && context.mounted) {
-      Navigator.of(context).pop();
+  Future<void> _sendToKitchen() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      if (await sendToKitchen(context, ref) && widget.inSheet && mounted) {
+        Navigator.of(context).pop();
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _clear(BuildContext context, WidgetRef ref) async {
+  Future<void> _clear() async {
     final l10n = context.l10n;
     final cart = ref.read(cartControllerProvider);
     if (cart.gatewayTenders.isNotEmpty) {
@@ -253,11 +270,13 @@ class CartPanel extends ConsumerWidget {
         ],
       ),
     );
-    if (ok ?? false) ref.read(cartControllerProvider.notifier).clear();
+    if ((ok ?? false) && mounted) {
+      ref.read(cartControllerProvider.notifier).clear();
+    }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final cart = ref.watch(cartControllerProvider);
@@ -279,6 +298,10 @@ class CartPanel extends ConsumerWidget {
       if (d.lineId != null) {
         itemDiscounts.putIfAbsent(d.lineId!, () => []).add(d);
       }
+    }
+    final skuCount = <String, int>{};
+    for (final l in cart.lines) {
+      skuCount[l.sku] = (skuCount[l.sku] ?? 0) + 1;
     }
 
     Widget totalRow(
@@ -331,7 +354,7 @@ class CartPanel extends ConsumerWidget {
                 IconButton(
                   key: const Key('sell-clear'),
                   tooltip: l10n.sellClear,
-                  onPressed: cart.isEmpty ? null : () => _clear(context, ref),
+                  onPressed: cart.isEmpty || _busy ? null : _clear,
                   icon: const Icon(Icons.delete_sweep_outlined),
                 ),
               ],
@@ -385,12 +408,15 @@ class CartPanel extends ConsumerWidget {
                     itemBuilder: (context, i) {
                       final line = cart.lines[i];
                       final priced = lineBill[line.id];
+                      final keyTag = (skuCount[line.sku] ?? 0) > 1
+                          ? '${line.sku}-${line.id}'
+                          : line.sku;
                       return ListTile(
-                        key: Key('cart-line-${line.sku}'),
+                        key: Key('cart-line-$keyTag'),
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: AppSpacing.sm,
                         ),
-                        onTap: () => _lineMenu(context, ref, line),
+                        onTap: () => _lineMenu(line),
                         title: Text(line.displayName),
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -418,12 +444,12 @@ class CartPanel extends ConsumerWidget {
                           children: [
                             if (!line.allowDecimal) ...[
                               IconButton(
-                                key: Key('cart-minus-${line.sku}'),
+                                key: Key('cart-minus-$keyTag'),
                                 onPressed: () => controller.step(line.id, -1),
                                 icon: const Icon(Icons.remove_circle_outline),
                               ),
                               IconButton(
-                                key: Key('cart-plus-${line.sku}'),
+                                key: Key('cart-plus-$keyTag'),
                                 onPressed: () => controller.step(line.id, 1),
                                 icon: const Icon(Icons.add_circle_outline),
                               ),
@@ -497,17 +523,13 @@ class CartPanel extends ConsumerWidget {
                     if (canDiscount)
                       OutlinedButton.icon(
                         key: const Key('sell-bill-discount'),
-                        onPressed: cart.isEmpty
-                            ? null
-                            : () => _billDiscount(context, ref),
+                        onPressed: cart.isEmpty || _busy ? null : _billDiscount,
                         icon: const Icon(Icons.percent, size: 18),
                         label: Text(l10n.sellDiscount),
                       ),
                     OutlinedButton.icon(
                       key: const Key('sell-voucher'),
-                      onPressed: cart.isEmpty
-                          ? null
-                          : () => _voucher(context, ref),
+                      onPressed: cart.isEmpty || _busy ? null : _voucher,
                       icon: Icon(
                         cart.voucherCode == null
                             ? Icons.confirmation_number_outlined
@@ -520,18 +542,16 @@ class CartPanel extends ConsumerWidget {
                       _PointsButton(cart: cart, bill: bill),
                     OutlinedButton.icon(
                       key: const Key('sell-hold'),
-                      onPressed: cart.isEmpty
-                          ? null
-                          : () => _hold(context, ref),
+                      onPressed: cart.isEmpty || _busy ? null : _hold,
                       icon: const Icon(Icons.pause_circle_outline, size: 18),
                       label: Text(l10n.sellHold),
                     ),
                     if (fnb && cart.hasKitchenItems)
                       FilledButton.tonalIcon(
                         key: const Key('sell-send-kitchen'),
-                        onPressed: pendingKitchenLines(cart).isEmpty
+                        onPressed: pendingKitchenLines(cart).isEmpty || _busy
                             ? null
-                            : () => _sendToKitchen(context, ref),
+                            : _sendToKitchen,
                         icon: const Icon(Icons.soup_kitchen_outlined, size: 18),
                         label: Text(l10n.kitchenSend),
                       ),
@@ -543,11 +563,12 @@ class CartPanel extends ConsumerWidget {
                   style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(56),
                   ),
-                  onPressed: cart.isEmpty || bill == null || needsApproval
+                  onPressed:
+                      cart.isEmpty || bill == null || needsApproval || _busy
                       ? null
                       : () {
                           final router = GoRouter.of(context);
-                          if (inSheet) Navigator.of(context).pop();
+                          if (widget.inSheet) Navigator.of(context).pop();
                           router.go(AppRoutes.pay);
                         },
                   child: Text(
@@ -597,7 +618,7 @@ class _PointsButton extends ConsumerWidget {
                 current: bill.pointsRedeemed,
                 rules: rules,
               );
-              if (points == null) return;
+              if (points == null || !context.mounted) return;
               ref
                   .read(cartControllerProvider.notifier)
                   .setPointsToRedeem(points);

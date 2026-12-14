@@ -81,10 +81,11 @@ Future<bool> printSlip(
 /// Opens the drawer when the printer drives one. Silent when there is no
 /// printer or it has no drawer; shows other errors.
 Future<void> openDrawerIfAny(BuildContext context, WidgetRef ref) async {
+  final printerService = ref.read(printerServiceProvider);
   final printer = await ref.read(printerRepositoryProvider).current();
   if (printer == null || !printer.opensCashDrawer) return;
   try {
-    await ref.read(printerServiceProvider).kickDrawer(using: printer);
+    await printerService.kickDrawer(using: printer);
   } on PrinterException catch (e) {
     if (context.mounted) {
       AppToast.error(context, printerErrorText(context.l10n, e));
@@ -105,6 +106,10 @@ Future<void> printReceipt(
   final config = ref.read(posConfigProvider).value;
   final ctx = ref.read(saleContextProvider);
   if (config == null || ctx == null) return;
+  final printerService = ref.read(printerServiceProvider);
+  final orderService = ref.read(orderServiceProvider);
+  final auditService = ref.read(auditServiceProvider);
+  final sync = ref.read(syncSchedulerProvider.notifier);
   final receipt = ReceiptData.fromOrder(order, config);
   final printer = await ref.read(printerRepositoryProvider).current();
   try {
@@ -115,14 +120,14 @@ Future<void> printReceipt(
         onLayout: (_) async => bytes,
       );
       if (printed && order.printedAt == null) {
-        await ref.read(orderServiceProvider).markPrinted(order.id);
+        await orderService.markPrinted(order.id);
       }
       return;
     }
     await ReceiptPrinting(
-      printers: ref.read(printerServiceProvider),
-      orders: ref.read(orderServiceProvider),
-      audit: ref.read(auditServiceProvider),
+      printers: printerService,
+      orders: orderService,
+      audit: auditService,
     ).printOrder(
       order: order,
       receipt: receipt,
@@ -137,7 +142,7 @@ Future<void> printReceipt(
   } on Exception catch (e) {
     if (context.mounted) AppToast.error(context, l10n.commonError('$e'));
   } finally {
-    ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+    sync.syncNow().ignore();
   }
 }
 
@@ -189,20 +194,21 @@ Future<void> openDrawerNoSale(BuildContext context, WidgetRef ref) async {
     reason: l10n.drawerApprovalReason(reason),
   );
   if (approver == null || !context.mounted) return;
+  final printerService = ref.read(printerServiceProvider);
+  final auditService = ref.read(auditServiceProvider);
+  final sync = ref.read(syncSchedulerProvider.notifier);
   try {
-    await ref.read(printerServiceProvider).kickDrawer(using: printer);
-    await ref
-        .read(auditServiceProvider)
-        .log(
-          storeId: ctx.config.storeId,
-          action: AuditService.drawerNoSale,
-          actor: ctx.staff,
-          approver: approver,
-          entityType: 'shift',
-          entityId: ctx.shiftId,
-          details: {'reason': reason},
-        );
-    ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+    await printerService.kickDrawer(using: printer);
+    await auditService.log(
+      storeId: ctx.config.storeId,
+      action: AuditService.drawerNoSale,
+      actor: ctx.staff,
+      approver: approver,
+      entityType: 'shift',
+      entityId: ctx.shiftId,
+      details: {'reason': reason},
+    );
+    sync.syncNow().ignore();
     if (context.mounted) AppToast.success(context, l10n.drawerOpened);
   } on Exception catch (e) {
     if (context.mounted) AppToast.error(context, posErrorText(l10n, e));

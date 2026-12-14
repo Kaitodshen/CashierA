@@ -83,7 +83,10 @@ class _AuditScreenState extends ConsumerState<AuditScreen> {
 
   Future<void> _load() async {
     final generation = _generation;
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final page = await ref
           .read(shiftAuditProvider)
@@ -150,8 +153,21 @@ class _AuditScreenState extends ConsumerState<AuditScreen> {
           ),
         ),
         Expanded(
-          child: _error != null
-              ? Center(child: Text(l10n.commonError('$_error')))
+          child: _error != null && _entries.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(l10n.commonError('$_error')),
+                      const SizedBox(height: AppSpacing.sm),
+                      TextButton(
+                        key: const Key('audit-retry'),
+                        onPressed: _loading ? null : _load,
+                        child: Text(l10n.commonRetry),
+                      ),
+                    ],
+                  ),
+                )
               : _entries.isEmpty && _loading
               ? const Center(child: CircularProgressIndicator())
               : _entries.isEmpty
@@ -166,9 +182,28 @@ class _AuditScreenState extends ConsumerState<AuditScreen> {
                     AppSpacing.lg,
                     AppSpacing.lg,
                   ),
-                  itemCount: _entries.length + (_more ? 1 : 0),
+                  itemCount:
+                      _entries.length + (_more || _error != null ? 1 : 0),
                   itemBuilder: (context, i) {
                     if (i == _entries.length) {
+                      if (_error != null) {
+                        return Padding(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          child: Column(
+                            children: [
+                              Text(
+                                l10n.commonError('$_error'),
+                                style: const TextStyle(color: AppColors.error),
+                              ),
+                              TextButton(
+                                key: const Key('audit-retry'),
+                                onPressed: _loading ? null : _load,
+                                child: Text(l10n.commonRetry),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
                       return Center(
                         child: TextButton(
                           key: const Key('audit-more'),

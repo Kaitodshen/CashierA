@@ -43,6 +43,10 @@ class TablesScreen extends ConsumerWidget {
     final busyCart = !cart.isEmpty || cart.version > 0;
 
     if (table.heldOrder case final order?) {
+      if (cart.orderId != order.id && cart.gatewayTenders.isNotEmpty) {
+        AppToast.error(context, l10n.sellClearPaidQris);
+        return;
+      }
       if (busyCart && cart.orderId != order.id) {
         AppToast.error(context, l10n.tableFinishCurrent);
         return;
@@ -79,9 +83,10 @@ class TablesScreen extends ConsumerWidget {
     final l10n = context.l10n;
     final staff = ref.read(sessionControllerProvider).value?.staff;
     if (staff == null) return;
+    final sync = ref.read(syncSchedulerProvider.notifier);
     try {
       await ref.read(fnbServiceProvider).clearTable(table: table, staff: staff);
-      ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+      sync.syncNow().ignore();
       if (context.mounted) {
         AppToast.success(context, l10n.tableCleared(table.name));
       }
@@ -108,31 +113,36 @@ class TablesScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: tables.isLoading && list.isEmpty
-          ? const Center(child: CircularProgressIndicator())
-          : list.isEmpty
-          ? EmptyState(
-              icon: Icons.table_restaurant,
-              message: l10n.tablesEmptyTerminal,
-            )
-          : GridView.extent(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              maxCrossAxisExtent: 200,
-              mainAxisSpacing: AppSpacing.md,
-              crossAxisSpacing: AppSpacing.md,
-              childAspectRatio: 1.1,
-              children: [
-                for (final t in list)
-                  _TableCard(
-                    key: Key('pos-table-${t.name}'),
-                    table: t,
-                    onTap: () => _open(context, ref, t),
-                    onClear: t.heldOrder == null && t.status != 'available'
-                        ? () => _clear(context, ref, t)
-                        : null,
-                  ),
-              ],
-            ),
+      body: switch (tables) {
+        AsyncError(:final error) when list.isEmpty => Center(
+          child: Text(l10n.commonError('$error')),
+        ),
+        AsyncLoading() when list.isEmpty => const Center(
+          child: CircularProgressIndicator(),
+        ),
+        _ when list.isEmpty => EmptyState(
+          icon: Icons.table_restaurant,
+          message: l10n.tablesEmptyTerminal,
+        ),
+        _ => GridView.extent(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          maxCrossAxisExtent: 200,
+          mainAxisSpacing: AppSpacing.md,
+          crossAxisSpacing: AppSpacing.md,
+          childAspectRatio: 1.1,
+          children: [
+            for (final t in list)
+              _TableCard(
+                key: Key('pos-table-${t.name}'),
+                table: t,
+                onTap: () => _open(context, ref, t),
+                onClear: t.heldOrder == null && t.status != 'available'
+                    ? () => _clear(context, ref, t)
+                    : null,
+              ),
+          ],
+        ),
+      },
     );
   }
 }

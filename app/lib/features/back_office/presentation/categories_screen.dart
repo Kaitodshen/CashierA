@@ -36,8 +36,9 @@ class CategoriesScreen extends ConsumerWidget {
             isActive: result.$3,
             sortOrder: category?.sortOrder ?? nextSort,
           );
+      if (!context.mounted) return;
       ref.invalidate(adminCategoriesProvider);
-      if (context.mounted) AppToast.success(context, l10n.commonSaved);
+      AppToast.success(context, l10n.commonSaved);
     } on BackendException catch (e) {
       if (context.mounted) AppToast.error(context, l10n.commonError(e.message));
     }
@@ -64,8 +65,13 @@ class CategoriesScreen extends ConsumerWidget {
               label: Text(l10n.commonAdd),
             )
           : null,
-      body: categories.isLoading
+      body: categories.isLoading && list.isEmpty
           ? const Center(child: CircularProgressIndicator())
+          : categories.hasError
+          ? EmptyState(
+              icon: Icons.cloud_off_outlined,
+              message: l10n.commonError('${categories.error}'),
+            )
           : list.isEmpty
           ? EmptyState(
               icon: Icons.category_outlined,
@@ -92,10 +98,22 @@ class CategoriesScreen extends ConsumerWidget {
                       final ordered = [...list];
                       final moved = ordered.removeAt(from);
                       ordered.insert(to, moved);
-                      await ref
-                          .read(catalogAdminProvider)
-                          .reorderCategories(ordered);
-                      ref.invalidate(adminCategoriesProvider);
+                      try {
+                        await ref
+                            .read(catalogAdminProvider)
+                            .reorderCategories(ordered);
+                        if (context.mounted) {
+                          ref.invalidate(adminCategoriesProvider);
+                        }
+                      } on BackendException catch (e) {
+                        if (context.mounted) {
+                          AppToast.error(context, l10n.commonError(e.message));
+                        }
+                      } on Object catch (e) {
+                        if (context.mounted) {
+                          AppToast.error(context, l10n.commonError('$e'));
+                        }
+                      }
                     },
                     itemBuilder: (context, i) {
                       final c = list[i];

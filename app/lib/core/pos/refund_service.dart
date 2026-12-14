@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:cashiera/core/auth/models.dart';
 import 'package:cashiera/core/database/app_database.dart';
 import 'package:cashiera/core/pos/cart.dart';
+import 'package:cashiera/core/pos/order_payload.dart';
 import 'package:cashiera/core/pos/pos_services.dart';
 import 'package:cashiera_core/cashiera_core.dart';
 import 'package:clock/clock.dart';
@@ -111,9 +112,29 @@ class RefundService {
       }
     }
 
+    final rawItems = [
+      for (final raw in payload['items'] as List)
+        (raw as Map).cast<String, dynamic>(),
+    ];
+    final rawNets = [
+      for (final item in rawItems) (item['net_amount'] as num).toInt(),
+    ];
+    final netSum = rawNets.fold(0, (a, b) => a + b);
+    final grandTotal = (payload['grand_total'] as num?)?.toInt();
+    // When exclusive tax, service charge, or rounding makes grand_total differ
+    // from sum(net_amount), allocate grand_total across lines via largest
+    // remainder so a full refund matches what the customer actually paid.
+    final lineTotals =
+        grandTotal != null &&
+            grandTotal != netSum &&
+            grandTotal >= 0 &&
+            netSum > 0
+        ? allocateLargestRemainder(grandTotal, rawNets)
+        : rawNets;
+
     final lines = <RefundLineInfo>[];
-    for (final raw in payload['items'] as List) {
-      final item = (raw as Map).cast<String, dynamic>();
+    for (var i = 0; i < rawItems.length; i++) {
+      final item = rawItems[i];
       final id = item['id'] as String;
       final variant = item['variant_name'] as String?;
       final cartLine = cartLines[id];
@@ -121,7 +142,7 @@ class RefundService {
         RefundLineInfo(
           line: RefundableLine(
             id: id,
-            net: Money((item['net_amount'] as num).toInt()),
+            net: Money(lineTotals[i]),
             quantity: Qty.parse(item['quantity'] as String),
             refundedQuantity: Qty(refundedQty[id] ?? 0),
             refundedAmount: Money(refundedAmount[id] ?? 0),
@@ -165,7 +186,7 @@ class RefundService {
     required StaffMember approver,
     required SaleContext ctx,
   }) async {
-    if (order.status != 'completed') {
+    if (order.status != OrderStatus.completed.code) {
       throw const PosStateException('not_completed');
     }
     if (!ctx.staff.can('pos.sell')) {
@@ -184,7 +205,14 @@ class RefundService {
     if (why.length < 3) throw const PosStateException('reason_required');
 
     return await _db.transaction(() async {
-      final current = await info(order);
+      final currentOrder = await (_db.select(
+        _db.localOrders,
+      )..where((o) => o.id.equals(order.id))).getSingleOrNull();
+      if (currentOrder == null ||
+          currentOrder.status != OrderStatus.completed.code) {
+        throw const PosStateException('not_completed');
+      }
+      final current = await info(currentOrder);
       final plan = planRefund(
         lines: [for (final l in current.lines) l.line],
         quantities: quantities,
@@ -205,7 +233,7 @@ class RefundService {
       ];
       final row = RefundRow(
         id: _uuid.v7(),
-        orderId: order.id,
+        orderId: currentOrder.id,
         shiftId: ctx.shiftId,
         refundNumber: number,
         amount: plan.total.rupiah,
@@ -217,15 +245,16 @@ class RefundService {
         approvedByName: approver.fullName,
         refundedAt: now,
       );
+      final orderPayload = (jsonDecode(currentOrder.payloadJson) as Map)
+          .cast<String, dynamic>();
       final reversed = pointsReversedByRefunds(
-        payload: (jsonDecode(order.payloadJson) as Map).cast<String, dynamic>(),
+        payload: orderPayload,
         refundAmounts: [
           for (final r in current.refunds) r.amount,
           plan.total.rupiah,
         ],
       );
-      final customerId =
-          (jsonDecode(order.payloadJson) as Map)['customer_id'] as String?;
+      final customerId = orderPayload['customer_id'] as String?;
       if (customerId != null && reversed.last > 0) {
         await _db.customUpdate(
           'UPDATE local_customers SET points_balance = points_balance - ? '
@@ -241,21 +270,13 @@ class RefundService {
 
       if (restock) {
         final cart = Cart.fromJson(
-          (jsonDecode(order.cartJson) as Map).cast<String, dynamic>(),
+          (jsonDecode(currentOrder.cartJson) as Map).cast<String, dynamic>(),
         );
         final byId = {for (final l in cart.lines) l.id: l};
         for (final i in plan.items) {
           final line = byId[i.lineId];
           if (line == null || !line.trackStock) continue;
-          await _db.customUpdate(
-            'UPDATE stock_levels SET quantity_milli = quantity_milli + ? '
-            'WHERE variant_id = ?',
-            variables: [
-              Variable.withInt(i.quantity.milli),
-              Variable.withString(line.variantId),
-            ],
-            updates: {_db.stockLevels},
-          );
+          await addLocalStock(_db, line.variantId, i.quantity.milli, now);
         }
       }
 
@@ -265,7 +286,7 @@ class RefundService {
         clientUuid: _uuid.v7(),
         payload: {
           'id': row.id,
-          'order_id': order.id,
+          'order_id': currentOrder.id,
           'refund_number': number,
           'reason': why,
           'amount': plan.total.rupiah,

@@ -89,7 +89,7 @@ const manager = StaffMember(
   pinHash: null,
 );
 
-CartLine mie(int qty) => CartLine(
+CartLine mie(int qty, {Money unitPrice = const Money(3500)}) => CartLine(
   id: 'line-mie',
   variantId: 'v-mie',
   productId: 'p-mie',
@@ -98,7 +98,7 @@ CartLine mie(int qty) => CartLine(
   sku: 'MIE-GRG-ORI',
   unitCode: 'pcs',
   allowDecimal: false,
-  unitPrice: const Money(3500),
+  unitPrice: unitPrice,
   unitCost: const Money(2700),
   isTaxable: true,
   trackStock: true,
@@ -576,7 +576,7 @@ void main() {
       final x = await shifts.report(shift, config: config);
       expect(x.refunds.cash, const Money(10500));
       expect(x.cash.expected, const Money(50000));
-      expect(x.topItems.single.quantity, Qty.zero);
+      expect(x.topItems, isEmpty);
 
       await expectLater(
         orders.voidOrder(order: sale, ctx: ctx, reason: 'Batal'),
@@ -665,4 +665,180 @@ void main() {
     expect(payload['approver_employee_id'], 'e-budi');
     expect(payload['details'], {'reason': 'Tukar uang'});
   });
+
+  test('open rejects negative opening cash', () {
+    expect(
+      () => shifts.open(
+        storeId: store,
+        staff: cashier,
+        openingCash: const Money(-1),
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test(
+    'voidOrder and refund reject stale snapshots of already-voided orders',
+    () async {
+      final (_, ctx) = await openShift();
+      final sale = await sell(ctx, 'o-stale', 2, [cash(10000)]);
+      await at(() => orders.voidOrder(order: sale, ctx: ctx, reason: 'Salah'));
+
+      // Second void using stale `sale` snapshot must fail with not_completed.
+      await expectLater(
+        orders.voidOrder(order: sale, ctx: ctx, reason: 'Salah lagi'),
+        throwsA(
+          isA<PosStateException>().having(
+            (e) => e.code,
+            'code',
+            'not_completed',
+          ),
+        ),
+      );
+      // Refund using stale `sale` snapshot must fail with not_completed.
+      await expectLater(
+        refunds.refund(
+          order: sale,
+          quantities: {'line-mie': Qty.one},
+          methodType: 'cash',
+          restock: true,
+          reason: 'Rusak',
+          approver: manager,
+          ctx: ctx,
+        ),
+        throwsA(
+          isA<PosStateException>().having(
+            (e) => e.code,
+            'code',
+            'not_completed',
+          ),
+        ),
+      );
+    },
+  );
+
+  test(
+    'full refund succeeds for orders with negative rounding or exclusive tax '
+    '+ service',
+    () async {
+      final (_, baseCtx) = await openShift();
+
+      // Case 1: negative rounding (Rp 10.040 rounded down to Rp 10.000).
+      const roundedConfig = PosConfig(
+        storeId: store,
+        storeCode: 'PST',
+        storeName: 'CashierA Pusat',
+        utcOffsetMinutes: 7 * 60,
+        pricing: PricingSettings(
+          taxRateBps: 0,
+          roundingMode: RoundingMode.down,
+        ),
+        taxName: 'PPN',
+        taxEnabled: false,
+        discountApprovalBps: 2000,
+        kasbonEnabled: true,
+        receiptFooter: 'Terima kasih',
+        paperMm: 58,
+        business: BusinessInfo(name: 'CashierA'),
+        paymentOptions: [],
+      );
+      final roundedCtx = SaleContext(
+        config: roundedConfig,
+        deviceCode: 'T1',
+        staff: cashier,
+        shiftId: baseCtx.shiftId,
+      );
+      final roundedLine = mie(1, unitPrice: const Money(10040));
+      final roundedCart = Cart(
+        orderId: 'o-rounded',
+        startedAt: now,
+        lines: [roundedLine],
+      );
+      final roundedBill = calculateBill(
+        lines: [roundedLine.toPricing()],
+        settings: roundedConfig.pricing,
+      );
+      expect(roundedBill.grandTotal, const Money(10000));
+      final roundedOrder = await at(
+        () => orders.complete(
+          cart: roundedCart,
+          bill: roundedBill,
+          settlement: settle(roundedBill.grandTotal, [cash(10000)]),
+          ctx: roundedCtx,
+        ),
+      );
+      final r1 = await at(
+        () => refunds.refund(
+          order: roundedOrder,
+          quantities: {'line-mie': Qty.one},
+          methodType: 'cash',
+          restock: false,
+          reason: 'Refund penuh',
+          approver: manager,
+          ctx: roundedCtx,
+        ),
+      );
+      expect(r1.amount, 10000);
+      expect((await refunds.info(roundedOrder)).fullyRefunded, isTrue);
+
+      // Case 2: exclusive tax + service charge (Rp 100.000 + 5% + 11% PPN).
+      const exclConfig = PosConfig(
+        storeId: store,
+        storeCode: 'PST',
+        storeName: 'CashierA Pusat',
+        utcOffsetMinutes: 7 * 60,
+        pricing: PricingSettings(
+          taxRateBps: 1100,
+          taxInclusive: false,
+          serviceChargeBps: 500,
+        ),
+        taxName: 'PPN',
+        taxEnabled: true,
+        discountApprovalBps: 2000,
+        kasbonEnabled: true,
+        receiptFooter: 'Terima kasih',
+        paperMm: 58,
+        business: BusinessInfo(name: 'CashierA'),
+        paymentOptions: [],
+      );
+      final exclCtx = SaleContext(
+        config: exclConfig,
+        deviceCode: 'T1',
+        staff: cashier,
+        shiftId: baseCtx.shiftId,
+      );
+      final exclLine = mie(1, unitPrice: const Money(100000));
+      final exclCart = Cart(
+        orderId: 'o-excl',
+        startedAt: now,
+        lines: [exclLine],
+      );
+      final exclBill = calculateBill(
+        lines: [exclLine.toPricing()],
+        settings: exclConfig.pricing,
+      );
+      expect(exclBill.grandTotal, const Money(116550));
+      final exclOrder = await at(
+        () => orders.complete(
+          cart: exclCart,
+          bill: exclBill,
+          settlement: settle(exclBill.grandTotal, [cash(116550)]),
+          ctx: exclCtx,
+        ),
+      );
+      final r2 = await at(
+        () => refunds.refund(
+          order: exclOrder,
+          quantities: {'line-mie': Qty.one},
+          methodType: 'cash',
+          restock: false,
+          reason: 'Refund penuh',
+          approver: manager,
+          ctx: exclCtx,
+        ),
+      );
+      expect(r2.amount, 116550);
+      expect((await refunds.info(exclOrder)).fullyRefunded, isTrue);
+    },
+  );
 }

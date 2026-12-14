@@ -175,6 +175,14 @@ class _PurchaseOrderScreenState extends ConsumerState<PurchaseOrderScreen> {
   bool _editing = false;
 
   @override
+  void didUpdateWidget(covariant PurchaseOrderScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.purchaseOrderId != widget.purchaseOrderId) {
+      _editing = false;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     if (widget.purchaseOrderId == 'new') return const _PoEditor();
@@ -215,11 +223,12 @@ class _PoDetailViewState extends ConsumerState<_PoDetailView> {
     setState(() => _busy = true);
     try {
       final done = await action();
+      if (!mounted) return;
       ref
         ..invalidate(purchaseOrderProvider(widget.po.id))
         ..invalidate(purchaseOrdersProvider)
         ..invalidate(stockVariantsProvider);
-      if (mounted) AppToast.success(context, done);
+      AppToast.success(context, done);
     } on Exception catch (e) {
       if (mounted) AppToast.error(context, context.l10n.commonError('$e'));
     } finally {
@@ -241,7 +250,7 @@ class _PoDetailViewState extends ConsumerState<_PoDetailView> {
       lines: [for (final l in open) (l.id, l.name, l.open, l.open)],
       costs: {for (final l in open) l.id: l.unitCost},
     );
-    if (quantities == null) return;
+    if (quantities == null || !mounted) return;
     await _run(() async {
       final number = await ref
           .read(purchasingProvider)
@@ -251,51 +260,59 @@ class _PoDetailViewState extends ConsumerState<_PoDetailView> {
   }
 
   Future<void> _pdf() async {
+    if (_busy) return;
     final l10n = context.l10n;
     final po = widget.po;
-    final table = ReportTable(
-      title: l10n.purchasePdfTitle(po.number),
-      subtitle: [
-        po.supplierName,
-        ?po.supplierPhone,
-        po.storeName,
-        _day.format(DateTime.parse(po.orderDate)),
-        if (po.expectedDate != null)
-          l10n.purchaseExpectedShort(_day.format(po.expectedDate!)),
-      ].join(' · '),
-      columns: [
-        l10n.colProduct,
-        l10n.colSku,
-        l10n.colQty,
-        l10n.purchaseUnit,
-        l10n.purchaseCost,
-        l10n.totalRow,
-      ],
-      rows: [
-        for (final l in po.lines)
-          [
-            TextCell(l.name),
-            TextCell(l.sku ?? ''),
-            QtyCell(l.ordered),
-            TextCell(l.unit),
-            MoneyCell(l.unitCost),
-            MoneyCell(l.lineTotal),
-          ],
-      ],
-      totals: [
-        TextCell(l10n.totalRow),
-        const TextCell(''),
-        const TextCell(''),
-        const TextCell(''),
-        const TextCell(''),
-        MoneyCell(po.total),
-      ],
-    );
-    final bytes = await buildReportPdf(
-      table,
-      printedAt: [?po.note, po.createdBy ?? ''].join(' · '),
-    );
-    await saveBytes('${po.number}.pdf', bytes, 'application/pdf');
+    setState(() => _busy = true);
+    try {
+      final table = ReportTable(
+        title: l10n.purchasePdfTitle(po.number),
+        subtitle: [
+          po.supplierName,
+          ?po.supplierPhone,
+          po.storeName,
+          _day.format(DateTime.parse(po.orderDate)),
+          if (po.expectedDate != null)
+            l10n.purchaseExpectedShort(_day.format(po.expectedDate!)),
+        ].join(' · '),
+        columns: [
+          l10n.colProduct,
+          l10n.colSku,
+          l10n.colQty,
+          l10n.purchaseUnit,
+          l10n.purchaseCost,
+          l10n.totalRow,
+        ],
+        rows: [
+          for (final l in po.lines)
+            [
+              TextCell(l.name),
+              TextCell(l.sku ?? ''),
+              QtyCell(l.ordered),
+              TextCell(l.unit),
+              MoneyCell(l.unitCost),
+              MoneyCell(l.lineTotal),
+            ],
+        ],
+        totals: [
+          TextCell(l10n.totalRow),
+          const TextCell(''),
+          const TextCell(''),
+          const TextCell(''),
+          const TextCell(''),
+          MoneyCell(po.total),
+        ],
+      );
+      final bytes = await buildReportPdf(
+        table,
+        printedAt: [?po.note, po.createdBy ?? ''].join(' · '),
+      );
+      await saveBytes('${po.number}.pdf', bytes, 'application/pdf');
+    } on Exception catch (e) {
+      if (mounted) AppToast.error(context, l10n.commonError('$e'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -488,8 +505,30 @@ class _PoEditorState extends ConsumerState<_PoEditor> {
   late DateTime? _expected = widget.existing?.expectedDate;
   late final _note = TextEditingController(text: widget.existing?.note);
   final _lines = <PoLineDraft>[];
-  bool _seeded = false;
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existing;
+    if (existing != null) {
+      for (final l in existing.lines) {
+        _lines.add(
+          PoLineDraft(
+            variant: StockVariant(
+              id: l.variantId,
+              name: l.name,
+              sku: l.sku,
+              cost: l.unitCost,
+              unit: l.unit,
+            ),
+            quantity: l.ordered,
+            unitCost: l.unitCost,
+          ),
+        );
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -497,35 +536,12 @@ class _PoEditorState extends ConsumerState<_PoEditor> {
     super.dispose();
   }
 
-  void _seed(List<StockVariant> variants) {
-    if (_seeded || widget.existing == null || variants.isEmpty) return;
-    _seeded = true;
-    final byId = {for (final v in variants) v.id: v};
-    for (final l in widget.existing!.lines) {
-      _lines.add(
-        PoLineDraft(
-          variant:
-              byId[l.variantId] ??
-              StockVariant(
-                id: l.variantId,
-                name: l.name,
-                sku: l.sku,
-                cost: l.unitCost,
-                unit: l.unit,
-              ),
-          quantity: l.ordered,
-          unitCost: l.unitCost,
-        ),
-      );
-    }
-  }
-
   Future<void> _add() async {
     final v = await pickStockVariant(
       context,
       exclude: {for (final l in _lines) l.variant.id},
     );
-    if (v == null) return;
+    if (v == null || !mounted) return;
     setState(
       () => _lines.add(
         PoLineDraft(variant: v, quantity: Qty.one, unitCost: v.cost),
@@ -555,10 +571,10 @@ class _PoEditorState extends ConsumerState<_PoEditor> {
             note: _note.text,
             lines: _lines,
           );
+      if (!mounted) return;
       ref
         ..invalidate(purchaseOrdersProvider)
         ..invalidate(purchaseOrderProvider(id));
-      if (!mounted) return;
       AppToast.success(context, l10n.commonSaved);
       widget.onDone?.call();
       context.go(AppRoutes.adminPurchaseOrder(id));
@@ -576,7 +592,6 @@ class _PoEditorState extends ConsumerState<_PoEditor> {
     final suppliers = (ref.watch(adminSuppliersProvider).value ?? const [])
         .where((s) => s.isActive || s.id == _supplierId)
         .toList();
-    _seed(ref.watch(stockVariantsProvider).value ?? const []);
     final total = _lines.fold(Money.zero, (a, l) => a + l.total);
 
     return ListView(
@@ -606,7 +621,7 @@ class _PoEditorState extends ConsumerState<_PoEditor> {
             DropdownButton<String>(
               key: const Key('po-store'),
               hint: Text(l10n.colStore),
-              value: _storeId,
+              value: stores.any((s) => s.id == _storeId) ? _storeId : null,
               items: [
                 for (final s in stores)
                   DropdownMenuItem(
@@ -621,7 +636,9 @@ class _PoEditorState extends ConsumerState<_PoEditor> {
             DropdownButton<String>(
               key: const Key('po-supplier'),
               hint: Text(l10n.purchaseSupplier),
-              value: _supplierId,
+              value: suppliers.any((s) => s.id == _supplierId)
+                  ? _supplierId
+                  : null,
               items: [
                 for (final s in suppliers)
                   DropdownMenuItem(value: s.id, child: Text(s.name)),
@@ -632,13 +649,23 @@ class _PoEditorState extends ConsumerState<_PoEditor> {
               key: const Key('po-expected'),
               onPressed: () async {
                 final now = clock.now();
+                final firstDate = DateTime(now.year - 1);
+                final lastDate = DateTime(now.year + 1, 12, 31);
+                final candidate = _expected ?? now;
+                final initialDate = candidate.isBefore(firstDate)
+                    ? firstDate
+                    : candidate.isAfter(lastDate)
+                    ? lastDate
+                    : candidate;
                 final picked = await showDatePicker(
                   context: context,
-                  firstDate: DateTime(now.year - 1),
-                  lastDate: DateTime(now.year + 1, 12, 31),
-                  initialDate: _expected ?? now,
+                  firstDate: firstDate,
+                  lastDate: lastDate,
+                  initialDate: initialDate,
                 );
-                if (picked != null) setState(() => _expected = picked);
+                if (picked != null && mounted) {
+                  setState(() => _expected = picked);
+                }
               },
               icon: const Icon(Icons.event_outlined),
               label: Text(

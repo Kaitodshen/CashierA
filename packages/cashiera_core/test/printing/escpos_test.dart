@@ -114,13 +114,35 @@ void main() {
     expect(wrapText('ABCDEFGHIJ', 4), ['ABCD', 'EFGH', 'IJ']);
     expect(wrapText('baris 1\nbaris 2', 32), ['baris 1', 'baris 2']);
     expect(wrapText('', 10), ['']);
+    expect(wrapText('  + Extra Shot\n  Note: less ice', 12), [
+      '  + Extra',
+      'Shot',
+      '  Note: less',
+      'ice',
+    ]);
   });
 
   test('non-ASCII text is folded so every printer shows it', () {
     expect(foldToAscii('Café “Bunda” – 50%'), 'Cafe "Bunda" - 50%');
+    expect(foldToAscii('Cafe\u0301'), 'Cafe');
     expect(foldToAscii('58 mm · 32'), '58 mm - 32');
     expect(foldToAscii('日本'), '??');
     expect(foldToAscii('a\tb'), 'a b');
+  });
+
+  test('rows sanitize newlines and wrap overflowing right values', () {
+    final lines = textLines(
+      const EscPosEncoder(32).encode(
+        const ReceiptDocument([
+          PrintRow('TOTAL\nITEM', 'Rp 123.456.789.000', large: true),
+          PrintRule(char: '\n'),
+        ]),
+      ),
+    );
+    expect(lines[0], 'TOTAL ITEM');
+    expect(lines[1].length, 16);
+    expect(lines[2].length, 16);
+    expect(lines[3], '-' * 32);
   });
 
   test('drawer pulse, feed and QR code', () {
@@ -141,6 +163,39 @@ void main() {
     );
     expect(containsSeq(bytes, [gs, 0x28, 0x6B, 3, 0, 49, 81, 48]), isTrue);
   });
+
+  test(
+    'QR preserves raw UTF-8, skips empty data and rejects oversize payloads',
+    () {
+      const utf8Qris = '000201010212Café';
+      final rawUtf8 = utf8.encode(utf8Qris);
+      final bytes = const EscPosEncoder(32)
+          .encode(const ReceiptDocument([PrintQr(''), PrintQr(utf8Qris)]));
+      expect(
+        containsSeq(bytes, [
+          gs,
+          0x28,
+          0x6B,
+          rawUtf8.length + 3,
+          0,
+          49,
+          80,
+          48,
+          ...rawUtf8,
+        ]),
+        isTrue,
+      );
+      final emptyBytes = const EscPosEncoder(32)
+          .encode(const ReceiptDocument([PrintQr('')]));
+      expect(containsSeq(emptyBytes, [gs, 0x28, 0x6B]), isFalse);
+      expect(
+        () =>
+            const EscPosEncoder(32)
+                .encode(ReceiptDocument([PrintQr('A' * 7090)])),
+        throwsArgumentError,
+      );
+    },
+  );
 
   test('the drawer alone can be kicked without paper', () {
     expect(EscPosEncoder.drawerKick(), [esc, 0x40, esc, 0x70, 0, 25, 250]);

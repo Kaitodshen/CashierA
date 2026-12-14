@@ -24,8 +24,9 @@ class SuppliersScreen extends ConsumerWidget {
     if (result == null || !context.mounted) return;
     try {
       await ref.read(catalogAdminProvider).saveSupplier(result);
+      if (!context.mounted) return;
       ref.invalidate(adminSuppliersProvider);
-      if (context.mounted) AppToast.success(context, l10n.commonSaved);
+      AppToast.success(context, l10n.commonSaved);
     } on BackendException catch (e) {
       if (context.mounted) AppToast.error(context, l10n.commonError(e.message));
     }
@@ -49,8 +50,13 @@ class SuppliersScreen extends ConsumerWidget {
               label: Text(l10n.commonAdd),
             )
           : null,
-      body: suppliers.isLoading
+      body: suppliers.isLoading && list.isEmpty
           ? const Center(child: CircularProgressIndicator())
+          : suppliers.hasError
+          ? EmptyState(
+              icon: Icons.cloud_off_outlined,
+              message: l10n.commonError('${suppliers.error}'),
+            )
           : list.isEmpty
           ? EmptyState(
               icon: Icons.local_shipping_outlined,

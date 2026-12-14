@@ -261,6 +261,31 @@ void main() {
         ),
       ),
     );
+    await expectLater(
+      fnb.clearTable(table: tables[2], staff: cook),
+      throwsA(isA<PosPermissionException>()),
+      reason: 'kitchen staff without pos.sell cannot clear tables',
+    );
+    // Even with a stale DiningTable snapshot (heldOrder: null), clearTable
+    // re-checks local_orders inside the transaction.
+    await expectLater(
+      fnb.clearTable(
+        table: const DiningTable(
+          id: 't-7',
+          name: 'Meja 7',
+          capacity: 4,
+          serverStatus: 'occupied',
+        ),
+        staff: waiter,
+      ),
+      throwsA(
+        isA<PosStateException>().having(
+          (e) => e.code,
+          'code',
+          'table_has_open_order',
+        ),
+      ),
+    );
     await fnb.clearTable(table: tables[2], staff: waiter);
     expect((await fnb.tables())[2].status, 'available');
     expect(await queued('dining_table'), [

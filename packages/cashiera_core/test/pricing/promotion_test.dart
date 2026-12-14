@@ -88,6 +88,30 @@ void main() {
     );
   });
 
+  test('start == end is an empty time window, never active', () {
+    final empty = happyHour(days: null, start: '14:00', end: '14:00');
+    expect(
+      empty.isActiveAt(utc(5, 7), utcOffsetMinutes: wib, storeId: store),
+      isFalse,
+    );
+    expect(
+      empty.isActiveAt(utc(5, 8), utcOffsetMinutes: wib, storeId: store),
+      isFalse,
+    );
+  });
+
+  test('parseMinuteOfDay throws FormatException on malformed strings', () {
+    expect(parseMinuteOfDay(null), isNull);
+    expect(parseMinuteOfDay(''), isNull);
+    expect(parseMinuteOfDay('14:00'), 840);
+    expect(parseMinuteOfDay('14:00:00'), 840);
+    expect(() => parseMinuteOfDay('14'), throwsFormatException);
+    expect(() => parseMinuteOfDay('25:00'), throwsFormatException);
+    expect(() => parseMinuteOfDay('12:60'), throwsFormatException);
+    expect(() => parseMinuteOfDay('ab:cd'), throwsFormatException);
+    expect(() => parseMinuteOfDay('12:00:00:00'), throwsFormatException);
+  });
+
   test('period, active flag and store list', () {
     final t = utc(5, 7, 30);
     bool on(Promotion p, [String s = store]) =>

@@ -226,7 +226,7 @@ class _RequestTransferDialogState
       key: key,
       isExpanded: true,
       hint: Text(hint),
-      value: value,
+      value: stores.any((s) => s.id == value) ? value : null,
       items: [
         for (final s in stores)
           DropdownMenuItem(value: s.id, child: Text('${s.code} · ${s.name}')),
@@ -287,7 +287,7 @@ class _RequestTransferDialogState
                     context,
                     exclude: {for (final (v, _) in _lines) v.id},
                   );
-                  if (v != null) {
+                  if (v != null && mounted) {
                     setState(
                       () => _lines.add((v, TextEditingController(text: '1'))),
                     );
@@ -351,11 +351,12 @@ class _TransferScreenState extends ConsumerState<TransferScreen> {
       await ref
           .read(purchasingProvider)
           .transition(t.id, status, quantities: quantities, note: note);
+      if (!mounted) return;
       ref
         ..invalidate(transferProvider(t.id))
         ..invalidate(transfersProvider)
         ..invalidate(stockVariantsProvider);
-      if (mounted) AppToast.success(context, l10n.transferStatus(status));
+      AppToast.success(context, l10n.transferStatus(status));
     } on Exception catch (e) {
       if (mounted) AppToast.error(context, l10n.commonError('$e'));
     } finally {
@@ -373,7 +374,9 @@ class _TransferScreenState extends ConsumerState<TransferScreen> {
         for (final l in t.lines) (l.variantId, l.name, l.requested, null),
       ],
     );
-    if (q != null) await _transition(t, 'in_transit', quantities: q);
+    if (q != null && mounted) {
+      await _transition(t, 'in_transit', quantities: q);
+    }
   }
 
   Future<void> _receive(TransferDetail t) async {
@@ -387,38 +390,17 @@ class _TransferScreenState extends ConsumerState<TransferScreen> {
           (l.variantId, l.name, l.shipped ?? l.requested, l.shipped),
       ],
     );
-    if (q != null) await _transition(t, 'received', quantities: q);
+    if (q != null && mounted) await _transition(t, 'received', quantities: q);
   }
 
   Future<void> _reject(TransferDetail t) async {
-    final l10n = context.l10n;
-    final reason = TextEditingController();
-    final ok = await showDialog<bool>(
+    final reason = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.transferReject),
-        content: TextField(
-          key: const Key('transfer-reject-reason'),
-          controller: reason,
-          autofocus: true,
-          decoration: InputDecoration(labelText: l10n.transferRejectReason),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.commonCancel),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.pop(context, reason.text.trim().length >= 3),
-            child: Text(l10n.transferReject),
-          ),
-        ],
-      ),
+      builder: (_) => const _RejectTransferDialog(),
     );
-    final text = reason.text.trim();
-    reason.dispose();
-    if (ok ?? false) await _transition(t, 'rejected', note: text);
+    if (reason != null && mounted) {
+      await _transition(t, 'rejected', note: reason);
+    }
   }
 
   @override
@@ -576,5 +558,56 @@ class _TransferScreenState extends ConsumerState<TransferScreen> {
       ),
       _ => const Center(child: CircularProgressIndicator()),
     };
+  }
+}
+
+class _RejectTransferDialog extends StatefulWidget {
+  const new();
+
+  @override
+  State<_RejectTransferDialog> createState() => _RejectTransferDialogState();
+}
+
+class _RejectTransferDialogState extends State<_RejectTransferDialog> {
+  final _form = GlobalKey<FormState>();
+  final _reason = TextEditingController();
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(l10n.transferReject),
+      content: Form(
+        key: _form,
+        child: TextFormField(
+          key: const Key('transfer-reject-reason'),
+          controller: _reason,
+          autofocus: true,
+          decoration: InputDecoration(labelText: l10n.transferRejectReason),
+          validator: (v) =>
+              (v ?? '').trim().length < 3 ? l10n.reasonShort : null,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l10n.commonCancel),
+        ),
+        FilledButton(
+          key: const Key('transfer-reject-confirm'),
+          onPressed: () {
+            if (!_form.currentState!.validate()) return;
+            Navigator.pop(context, _reason.text.trim());
+          },
+          child: Text(l10n.transferReject),
+        ),
+      ],
+    );
   }
 }

@@ -113,6 +113,7 @@ class _RefundScreenState extends ConsumerState<RefundScreen> {
     RefundPlan plan,
     String method,
   ) async {
+    if (_busy) return;
     final l10n = context.l10n;
     final ctx = ref.read(saleContextProvider);
     if (ctx == null) return;
@@ -120,15 +121,16 @@ class _RefundScreenState extends ConsumerState<RefundScreen> {
       AppToast.error(context, l10n.reasonShort);
       return;
     }
-    final approver = await showApprovalDialog(
-      context,
-      permission: 'pos.refund',
-      reason: l10n.refundApproval(plan.total.format(), order.orderNumber),
-    );
-    if (approver == null || !mounted) return;
     setState(() => _busy = true);
     try {
+      final approver = await showApprovalDialog(
+        context,
+        permission: 'pos.refund',
+        reason: l10n.refundApproval(plan.total.format(), order.orderNumber),
+      );
+      if (approver == null || !mounted) return;
       final quantities = Map<String, Qty>.of(_quantities);
+      final sync = ref.read(syncSchedulerProvider.notifier);
       final refund = await ref
           .read(refundServiceProvider)
           .refund(
@@ -140,7 +142,7 @@ class _RefundScreenState extends ConsumerState<RefundScreen> {
             approver: approver,
             ctx: ctx,
           );
-      ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+      sync.syncNow().ignore();
       if (!mounted) return;
       AppToast.success(context, l10n.refundDone(refund.refundNumber));
       final printer = await ref.read(printerRepositoryProvider).current();

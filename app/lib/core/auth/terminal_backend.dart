@@ -16,6 +16,10 @@ abstract interface class TerminalBackend {
 
   /// The store row and its settings.
   Future<StoreSnapshot> fetchStore(String storeId);
+
+  /// Signs out the terminal's anonymous session (used when rolling back a
+  /// partial pairing failure or when a revoked terminal is locked out).
+  Future<void> signOut();
 }
 
 class SupabaseTerminalBackend implements TerminalBackend {
@@ -31,11 +35,12 @@ class SupabaseTerminalBackend implements TerminalBackend {
   }) => _guard(() async {
     final auth = _client.auth;
     final user = auth.currentUser;
-    if (user == null || !user.isAnonymous) {
+    final reusedAnonymous = user != null && user.isAnonymous;
+    if (!reusedAnonymous) {
       if (user != null) await auth.signOut();
       await auth.signInAnonymously();
     }
-    final result = await _client.rpc<dynamic>(
+    Future<dynamic> callPair() => _client.rpc<dynamic>(
       'pair_device',
       params: {
         'p_code': code,
@@ -43,8 +48,31 @@ class SupabaseTerminalBackend implements TerminalBackend {
         'p_app_version': appVersion,
       },
     );
+    dynamic result;
+    try {
+      result = await callPair();
+    } on PostgrestException catch (e) {
+      // If a previous pairing crashed after binding the anonymous user (before
+      // saving locally), drop that orphaned anonymous session and retry once
+      // with a fresh anonymous user.
+      if (reusedAnonymous &&
+          BackendException.fromMessage(e.message).code == 'already_paired') {
+        await auth.signOut();
+        await auth.signInAnonymously();
+        result = await callPair();
+      } else {
+        rethrow;
+      }
+    }
     return PairedDevice.fromJson((result as Map).cast<String, dynamic>());
   });
+
+  @override
+  Future<void> signOut() async {
+    if (_client.auth.currentUser != null) {
+      await _client.auth.signOut();
+    }
+  }
 
   @override
   Future<List<StaffMember>> fetchRoster() => _guard(() async {

@@ -104,7 +104,8 @@ class CatalogAdminRepository {
     final p = await _client
         .from('products')
         .select(
-          'id, name, category_id, unit_id, is_taxable, track_stock, is_active, '
+          'id, name, description, product_type, kitchen_station, image_path, '
+          'category_id, unit_id, is_taxable, track_stock, is_active, '
           'variants:product_variants(id, name, sku, barcode, price, cost, '
           'is_active, sort_order)',
         )
@@ -130,6 +131,10 @@ class CatalogAdminRepository {
     return ProductDraft(
       id: p['id'] as String,
       name: p['name'] as String,
+      description: p['description'] as String?,
+      productType: p['product_type'] as String? ?? 'standard',
+      kitchenStation: p['kitchen_station'] as String?,
+      imagePath: p['image_path'] as String?,
       categoryId: p['category_id'] as String?,
       unitId: p['unit_id'] as String,
       isTaxable: p['is_taxable'] as bool,
@@ -143,10 +148,11 @@ class CatalogAdminRepository {
   ProductDraft newProduct(String unitId) => ProductDraft(
     id: _uuid.v7(),
     unitId: unitId,
-    variants: [VariantDraft(id: _uuid.v7())],
+    variants: [VariantDraft(id: _uuid.v7(), isNew: true)],
   );
 
-  VariantDraft newVariant() => VariantDraft(id: _uuid.v7(), name: '');
+  VariantDraft newVariant() =>
+      VariantDraft(id: _uuid.v7(), name: '', isNew: true);
 
   Future<void> saveProduct(ProductDraft draft) => _guard(() async {
     await _client.rpc<dynamic>('save_product', params: {'p': draft.toJson()});

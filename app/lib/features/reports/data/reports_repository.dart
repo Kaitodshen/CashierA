@@ -244,6 +244,7 @@ class ProductsReport {
     required this.cost,
     required this.margin,
     required this.refunded,
+    this.totalQuantity,
   });
 
   factory fromJson(Map<String, dynamic> j) {
@@ -264,6 +265,7 @@ class ProductsReport {
       cost: _m(t['cost']),
       margin: _m(t['margin']),
       refunded: _m(t['refunded']),
+      totalQuantity: t['quantity'] == null ? null : _q(t['quantity']),
     );
   }
 
@@ -276,6 +278,9 @@ class ProductsReport {
   final Money cost;
   final Money margin;
   final Money refunded;
+
+  /// Total quantity across all variants sold, when returned by the server.
+  final Qty? totalQuantity;
 }
 
 @immutable

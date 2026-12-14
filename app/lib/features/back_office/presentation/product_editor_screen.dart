@@ -35,6 +35,7 @@ class _ProductEditorScreenState extends ConsumerState<ProductEditorScreen> {
   ProductDraft? _draft;
   Object? _loadError;
   bool _saving = false;
+  int _loadGen = 0;
 
   bool get _isNew => widget.productId == 'new';
 
@@ -44,19 +45,34 @@ class _ProductEditorScreenState extends ConsumerState<ProductEditorScreen> {
     unawaited(_load());
   }
 
+  @override
+  void didUpdateWidget(covariant ProductEditorScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.productId != widget.productId) {
+      setState(() {
+        _draft = null;
+        _loadError = null;
+      });
+      unawaited(_load());
+    }
+  }
+
   Future<void> _load() async {
+    final gen = ++_loadGen;
     final repo = ref.read(catalogAdminProvider);
     try {
-      final draft = _isNew
-          ? repo.newProduct(
-              (await ref.read(adminUnitsProvider.future))
-                  .firstWhere((u) => u.code == 'pcs')
-                  .id,
-            )
-          : await repo.product(widget.productId);
-      if (mounted) setState(() => _draft = draft);
+      final ProductDraft draft;
+      if (_isNew) {
+        final units = await ref.read(adminUnitsProvider.future);
+        final defaultUnit =
+            units.where((u) => u.code == 'pcs').firstOrNull ?? units.first;
+        draft = repo.newProduct(defaultUnit.id);
+      } else {
+        draft = await repo.product(widget.productId);
+      }
+      if (mounted && gen == _loadGen) setState(() => _draft = draft);
     } on Object catch (e) {
-      if (mounted) setState(() => _loadError = e);
+      if (mounted && gen == _loadGen) setState(() => _loadError = e);
     }
   }
 
@@ -67,8 +83,8 @@ class _ProductEditorScreenState extends ConsumerState<ProductEditorScreen> {
     setState(() => _saving = true);
     try {
       await ref.read(catalogAdminProvider).saveProduct(draft);
-      ref.invalidate(adminProductsProvider);
       if (!mounted) return;
+      ref.invalidate(adminProductsProvider);
       AppToast.success(context, l10n.commonSaved);
       context.go(AppRoutes.adminProducts);
     } on BackendException catch (e) {
@@ -98,6 +114,12 @@ class _ProductEditorScreenState extends ConsumerState<ProductEditorScreen> {
     final categories = ref.watch(adminCategoriesProvider).value ?? const [];
     final units = ref.watch(adminUnitsProvider).value ?? const [];
     final stores = ref.watch(backOfficeStoresProvider).value ?? const [];
+    final validCategoryId = categories.any((c) => c.id == draft.categoryId)
+        ? draft.categoryId
+        : null;
+    final validUnitId = units.any((u) => u.id == draft.unitId)
+        ? draft.unitId
+        : null;
 
     return Scaffold(
       floatingActionButton: canEdit
@@ -116,6 +138,7 @@ class _ProductEditorScreenState extends ConsumerState<ProductEditorScreen> {
       body: Form(
         key: _formKey,
         child: ListView(
+          key: ValueKey(draft.id),
           padding: const EdgeInsets.fromLTRB(
             AppSpacing.lg,
             AppSpacing.lg,
@@ -155,7 +178,11 @@ class _ProductEditorScreenState extends ConsumerState<ProductEditorScreen> {
                     SizedBox(
                       width: 280,
                       child: DropdownButtonFormField<String?>(
-                        initialValue: draft.categoryId,
+                        key: ValueKey(
+                          'product-cat-${draft.id}-$validCategoryId-'
+                          '${categories.isNotEmpty}',
+                        ),
+                        initialValue: validCategoryId,
                         decoration: InputDecoration(
                           labelText: l10n.productCategory,
                         ),
@@ -172,7 +199,11 @@ class _ProductEditorScreenState extends ConsumerState<ProductEditorScreen> {
                     SizedBox(
                       width: 200,
                       child: DropdownButtonFormField<String>(
-                        initialValue: draft.unitId,
+                        key: ValueKey(
+                          'product-unit-${draft.id}-$validUnitId-'
+                          '${units.isNotEmpty}',
+                        ),
+                        initialValue: validUnitId,
                         decoration: InputDecoration(
                           labelText: l10n.productUnit,
                         ),
@@ -183,6 +214,8 @@ class _ProductEditorScreenState extends ConsumerState<ProductEditorScreen> {
                               child: Text('${u.name} (${u.code})'),
                             ),
                         ],
+                        validator: (v) =>
+                            v == null ? l10n.commonRequired : null,
                         onChanged: canEdit
                             ? (v) => setState(
                                 () => draft.unitId = v ?? draft.unitId,
@@ -250,7 +283,13 @@ class _ProductEditorScreenState extends ConsumerState<ProductEditorScreen> {
                   stores: stores,
                   canEdit: canEdit,
                   canRemove: draft.variants.where((v) => v.isActive).length > 1,
-                  onRemove: () => setState(() => variant.isActive = false),
+                  onRemove: () => setState(() {
+                    if (variant.isNew || variant.sku.trim().isEmpty) {
+                      draft.variants.remove(variant);
+                    } else {
+                      variant.isActive = false;
+                    }
+                  }),
                 ),
               ),
           ],
@@ -352,7 +391,7 @@ class _VariantCard extends StatelessWidget {
             ),
             field(
               l10n.variantPrice,
-              variant.price == 0 ? '' : '${variant.price}',
+              variant.isNew && variant.price == 0 ? '' : '${variant.price}',
               (v) => variant.price = int.tryParse(v.trim()) ?? 0,
               validator: money,
               numeric: true,
@@ -360,7 +399,7 @@ class _VariantCard extends StatelessWidget {
             ),
             field(
               l10n.variantCost,
-              variant.cost == 0 ? '' : '${variant.cost}',
+              '${variant.cost}',
               (v) => variant.cost = int.tryParse(v.trim()) ?? 0,
               validator: money,
               numeric: true,

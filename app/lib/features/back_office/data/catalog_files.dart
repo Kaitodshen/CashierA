@@ -18,6 +18,8 @@ List<List<String>> readCatalogFile(String fileName, Uint8List bytes) {
       excel = Excel.decodeBytes(bytes);
     } on ExcelException catch (e) {
       throw FormatException(e.message);
+    } on Object catch (e) {
+      throw FormatException('$e');
     }
     if (excel.tables.isEmpty) return const [];
     final sheet = excel.tables[excel.tables.keys.first]!;

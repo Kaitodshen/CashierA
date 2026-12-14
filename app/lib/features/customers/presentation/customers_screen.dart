@@ -38,29 +38,54 @@ Future<(String, String)?> showCustomerForm(
   String phone = '',
 }) => showDialog<(String, String)>(
   context: context,
-  builder: (context) {
-    final l10n = context.l10n;
-    final form = GlobalKey<FormState>();
-    final nameField = TextEditingController(text: name);
-    final phoneField = TextEditingController(text: phone);
-    void save() {
-      if (form.currentState!.validate()) {
-        Navigator.pop(context, (nameField.text.trim(), phoneField.text.trim()));
-      }
-    }
+  builder: (_) => _CustomerFormDialog(name: name, phone: phone),
+);
 
+class _CustomerFormDialog extends StatefulWidget {
+  const new({required this.name, required this.phone});
+
+  final String name;
+  final String phone;
+
+  @override
+  State<_CustomerFormDialog> createState() => _CustomerFormDialogState();
+}
+
+class _CustomerFormDialogState extends State<_CustomerFormDialog> {
+  final _form = GlobalKey<FormState>();
+  late final _nameField = TextEditingController(text: widget.name);
+  late final _phoneField = TextEditingController(text: widget.phone);
+
+  @override
+  void dispose() {
+    _nameField.dispose();
+    _phoneField.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    if (_form.currentState!.validate()) {
+      Navigator.pop(context, (_nameField.text.trim(), _phoneField.text.trim()));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return AlertDialog(
-      title: Text(name.isEmpty ? l10n.sellAddCustomer : l10n.customerEdit),
+      title: Text(
+        widget.name.isEmpty ? l10n.sellAddCustomer : l10n.customerEdit,
+      ),
       content: SizedBox(
         width: 360,
         child: Form(
-          key: form,
+          key: _form,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextFormField(
                 key: const Key('customer-name'),
-                controller: nameField,
+                controller: _nameField,
                 autofocus: true,
                 textCapitalization: TextCapitalization.words,
                 decoration: InputDecoration(labelText: l10n.customerName),
@@ -69,7 +94,7 @@ Future<(String, String)?> showCustomerForm(
               ),
               TextFormField(
                 key: const Key('customer-phone'),
-                controller: phoneField,
+                controller: _phoneField,
                 keyboardType: TextInputType.phone,
                 decoration: InputDecoration(labelText: l10n.customerPhone),
                 validator: (v) {
@@ -79,7 +104,7 @@ Future<(String, String)?> showCustomerForm(
                       ? null
                       : l10n.customerPhoneInvalid;
                 },
-                onFieldSubmitted: (_) => save(),
+                onFieldSubmitted: (_) => _save(),
               ),
             ],
           ),
@@ -92,13 +117,13 @@ Future<(String, String)?> showCustomerForm(
         ),
         FilledButton(
           key: const Key('customer-save'),
-          onPressed: save,
+          onPressed: _save,
           child: Text(l10n.commonSave),
         ),
       ],
     );
-  },
-);
+  }
+}
 
 /// The store's customers: search, points and kasbon at a glance.
 class CustomersScreen extends ConsumerStatefulWidget {
@@ -117,6 +142,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     final input = await showCustomerForm(context);
     if (input == null || ctx == null || !mounted) return;
     try {
+      final sync = ref.read(syncSchedulerProvider.notifier);
       final c = await ref
           .read(customerServiceProvider)
           .quickAdd(
@@ -125,7 +151,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
             name: input.$1,
             phone: input.$2,
           );
-      ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+      sync.syncNow().ignore();
       if (mounted) context.go(AppRoutes.customer(c.id));
     } on Exception catch (e) {
       if (mounted) AppToast.error(context, posErrorText(l10n, e));
@@ -239,6 +265,7 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
     );
     if (input == null || ctx == null || !mounted) return;
     try {
+      final sync = ref.read(syncSchedulerProvider.notifier);
       await ref
           .read(customerServiceProvider)
           .update(
@@ -248,7 +275,7 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
             name: input.$1,
             phone: input.$2,
           );
-      ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+      sync.syncNow().ignore();
       if (mounted) AppToast.success(context, l10n.customerSaved);
     } on Exception catch (e) {
       if (mounted) AppToast.error(context, posErrorText(l10n, e));
@@ -275,6 +302,7 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
     final (amount, method, reference) = input;
     setState(() => _busy = true);
     try {
+      final sync = ref.read(syncSchedulerProvider.notifier);
       final result = await ref
           .read(kasbonServiceProvider)
           .repay(
@@ -284,7 +312,7 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
             reference: reference,
             ctx: ctx,
           );
-      ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+      sync.syncNow().ignore();
       if (!mounted) return;
       AppToast.success(
         context,
@@ -312,7 +340,8 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final customer = ref.watch(customerRowProvider(widget.customerId)).value;
+    final customerAsync = ref.watch(customerRowProvider(widget.customerId));
+    final customer = customerAsync.value;
     final kasbon =
         ref.watch(customerKasbonProvider(widget.customerId)).value ?? const [];
     final installments =
@@ -347,124 +376,132 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
             ),
         ],
       ),
-      body: customer == null
-          ? const Center(child: CircularProgressIndicator())
-          : Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 680),
-                child: ListView(
-                  padding: const EdgeInsets.all(AppSpacing.lg),
+      body: switch (customerAsync) {
+        AsyncError(:final error) => Center(
+          child: Text(l10n.commonError('$error')),
+        ),
+        AsyncData(value: null) => EmptyState(
+          icon: Icons.person_off_outlined,
+          message: l10n.customersEmpty,
+        ),
+        AsyncData(value: final customer?) => Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: ListView(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              children: [
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.stars_outlined),
+                    title: Text(
+                      l10n.customersPoints(customer.pointsBalance),
+                      key: const Key('customer-points'),
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    subtitle: Text(
+                      [?customer.code, ?customer.phone].join(' · '),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Row(
                   children: [
-                    Card(
-                      child: ListTile(
-                        leading: const Icon(Icons.stars_outlined),
-                        title: Text(
-                          l10n.customersPoints(customer.pointsBalance),
-                          key: const Key('customer-points'),
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        subtitle: Text(
-                          [?customer.code, ?customer.phone].join(' · '),
-                        ),
+                    Expanded(
+                      child: Text(
+                        l10n.customerTotalOwed(owed.format()),
+                        key: const Key('customer-owed'),
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.md),
-                    Row(
+                    if (ctx?.staff.can('kasbon.manage') ?? false)
+                      FilledButton.icon(
+                        key: const Key('customer-pay'),
+                        onPressed: _busy || owed.rupiah == 0
+                            ? null
+                            : () => _repay(customer, owed),
+                        icon: const Icon(Icons.payments_outlined),
+                        label: Text(l10n.customerPay),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Card(
+                  child: Column(
+                    children: [
+                      if (kasbon.isEmpty)
+                        ListTile(title: Text(l10n.customerNoKasbon)),
+                      for (final r in kasbon)
+                        () {
+                          final debt = KasbonDebt(
+                            orderId: r.orderId,
+                            amount: Money(r.amount),
+                            paid: Money(r.paidAmount),
+                            dueDate: r.dueDate,
+                          );
+                          final late = debt.daysLate(today);
+                          return ListTile(
+                            key: Key('kasbon-${r.orderId}'),
+                            title: Text(
+                              l10n.customerKasbonLine(
+                                debt.remaining.format(),
+                                debt.amount.format(),
+                              ),
+                            ),
+                            subtitle: Text(
+                              [
+                                ?numbers[r.orderId],
+                                l10n.customerDue(_day.format(r.dueDate)),
+                              ].join(' · '),
+                            ),
+                            trailing: late > 0
+                                ? Text(
+                                    l10n.customerOverdue(late),
+                                    style: const TextStyle(
+                                      color: AppColors.error,
+                                    ),
+                                  )
+                                : null,
+                          );
+                        }(),
+                    ],
+                  ),
+                ),
+                if (installments.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  Text(
+                    l10n.customerInstallments,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  Card(
+                    child: Column(
                       children: [
-                        Expanded(
-                          child: Text(
-                            l10n.customerTotalOwed(owed.format()),
-                            key: const Key('customer-owed'),
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ),
-                        if (ctx?.staff.can('kasbon.manage') ?? false)
-                          FilledButton.icon(
-                            key: const Key('customer-pay'),
-                            onPressed: _busy || owed.rupiah == 0
-                                ? null
-                                : () => _repay(customer, owed),
-                            icon: const Icon(Icons.payments_outlined),
-                            label: Text(l10n.customerPay),
+                        for (final p in installments)
+                          ListTile(
+                            dense: true,
+                            title: Text(Money(p.amount).format()),
+                            subtitle: Text(
+                              [
+                                time.format(
+                                  config?.localTime(p.paidAt) ??
+                                      p.paidAt.toLocal(),
+                                ),
+                                refundMethodLabel(l10n, p.methodType),
+                                ?p.reference,
+                                p.employeeName,
+                              ].join(' · '),
+                            ),
+                            trailing: Text(numbers[p.orderId] ?? ''),
                           ),
                       ],
                     ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Card(
-                      child: Column(
-                        children: [
-                          if (kasbon.isEmpty)
-                            ListTile(title: Text(l10n.customerNoKasbon)),
-                          for (final r in kasbon)
-                            () {
-                              final debt = KasbonDebt(
-                                orderId: r.orderId,
-                                amount: Money(r.amount),
-                                paid: Money(r.paidAmount),
-                                dueDate: r.dueDate,
-                              );
-                              final late = debt.daysLate(today);
-                              return ListTile(
-                                key: Key('kasbon-${r.orderId}'),
-                                title: Text(
-                                  l10n.customerKasbonLine(
-                                    debt.remaining.format(),
-                                    debt.amount.format(),
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  [
-                                    ?numbers[r.orderId],
-                                    l10n.customerDue(_day.format(r.dueDate)),
-                                  ].join(' · '),
-                                ),
-                                trailing: late > 0
-                                    ? Text(
-                                        l10n.customerOverdue(late),
-                                        style: const TextStyle(
-                                          color: AppColors.error,
-                                        ),
-                                      )
-                                    : null,
-                              );
-                            }(),
-                        ],
-                      ),
-                    ),
-                    if (installments.isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.lg),
-                      Text(
-                        l10n.customerInstallments,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      Card(
-                        child: Column(
-                          children: [
-                            for (final p in installments)
-                              ListTile(
-                                dense: true,
-                                title: Text(Money(p.amount).format()),
-                                subtitle: Text(
-                                  [
-                                    time.format(
-                                      config?.localTime(p.paidAt) ??
-                                          p.paidAt.toLocal(),
-                                    ),
-                                    refundMethodLabel(l10n, p.methodType),
-                                    ?p.reference,
-                                    p.employeeName,
-                                  ].join(' · '),
-                                ),
-                                trailing: Text(numbers[p.orderId] ?? ''),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+                  ),
+                ],
+              ],
             ),
+          ),
+        ),
+        _ => const Center(child: CircularProgressIndicator()),
+      },
     );
   }
 }
@@ -518,7 +555,7 @@ class _RepayDialog extends StatefulWidget {
 class _RepayDialogState extends State<_RepayDialog> {
   final _amount = TextEditingController();
   final _reference = TextEditingController();
-  late String _method = _types.contains('cash') ? 'cash' : _types.first;
+  late String? _method = _types.contains('cash') ? 'cash' : _types.firstOrNull;
   String? _error;
 
   List<String> get _types => [
@@ -536,6 +573,8 @@ class _RepayDialogState extends State<_RepayDialog> {
   }
 
   void _submit() {
+    final method = _method;
+    if (method == null) return;
     final l10n = context.l10n;
     final amount = parseRupiah(_amount.text) ?? 0;
     final problem = amount <= 0
@@ -549,7 +588,7 @@ class _RepayDialogState extends State<_RepayDialog> {
     }
     Navigator.pop(context, (
       Money(amount),
-      _method,
+      method,
       _reference.text.trim().isEmpty ? null : _reference.text.trim(),
     ));
   }
@@ -557,6 +596,7 @@ class _RepayDialogState extends State<_RepayDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final types = _types;
     return AlertDialog(
       title: Text(l10n.repayTitle(widget.name)),
       content: SizedBox(
@@ -593,19 +633,29 @@ class _RepayDialogState extends State<_RepayDialog> {
             ),
             const SizedBox(height: AppSpacing.md),
             Text(l10n.repayMethod),
-            Wrap(
-              spacing: AppSpacing.sm,
-              children: [
-                for (final m in _types)
-                  ChoiceChip(
-                    key: Key('repay-method-$m'),
-                    label: Text(refundMethodLabel(l10n, m)),
-                    selected: m == _method,
-                    onSelected: (_) => setState(() => _method = m),
-                  ),
-              ],
-            ),
-            if (_method != 'cash')
+            if (types.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: Text(
+                  l10n.shiftNoneOpen,
+                  key: const Key('repay-no-method'),
+                  style: const TextStyle(color: AppColors.error),
+                ),
+              )
+            else
+              Wrap(
+                spacing: AppSpacing.sm,
+                children: [
+                  for (final m in types)
+                    ChoiceChip(
+                      key: Key('repay-method-$m'),
+                      label: Text(refundMethodLabel(l10n, m)),
+                      selected: m == _method,
+                      onSelected: (_) => setState(() => _method = m),
+                    ),
+                ],
+              ),
+            if (_method != null && _method != 'cash')
               TextField(
                 key: const Key('repay-reference'),
                 controller: _reference,
@@ -621,7 +671,7 @@ class _RepayDialogState extends State<_RepayDialog> {
         ),
         FilledButton(
           key: const Key('repay-submit'),
-          onPressed: _submit,
+          onPressed: _method == null ? null : _submit,
           child: Text(l10n.customerPay),
         ),
       ],

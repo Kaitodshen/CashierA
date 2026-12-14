@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:cashiera/core/database/app_database.dart';
 import 'package:cashiera/core/pos/pos_services.dart';
+import 'package:cashiera/core/pos/receipt.dart';
 import 'package:cashiera/core/pos/shift_report_text.dart';
 import 'package:cashiera/core/printing/printer_service.dart';
 import 'package:cashiera/core/printing/printer_setting.dart';
@@ -235,4 +236,92 @@ void main() {
       expect((audit['details'] as Map)['channel'], 'pdf');
     },
   );
+
+  test('printOrder does not mark held proforma bills as printed', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final at = DateTime.utc(2026, 11, 7);
+    final repo = PrinterRepository(db);
+    await repo.save(
+      const PrinterSetting(
+        name: 'P',
+        connection: PrinterConnection.network,
+        address: '10.0.0.5',
+      ),
+    );
+    await db
+        .into(db.localOrders)
+        .insert(
+          LocalOrderRow(
+            id: 'o-held',
+            orderNumber: 'PST-T1-261107-0002',
+            status: 'held',
+            version: 1,
+            cartJson: '{}',
+            payloadJson: '{}',
+            grandTotal: 7000,
+            itemCount: 2,
+            cashierName: 'Eko',
+            createdAt: at,
+            updatedAt: at,
+          ),
+        );
+    final printing = ReceiptPrinting(
+      printers: PrinterService(repo, FakePrinterTransport()),
+      orders: OrderService(db),
+      audit: AuditService(db),
+    );
+    const r = ReceiptData(
+      headerLines: ['CashierA'],
+      orderNumber: 'PST-T1-261107-0002',
+      dateText: '07/11/2026 07:00',
+      cashierName: 'Eko',
+      lines: [],
+      billDiscounts: [],
+      gross: Money(7000),
+      serviceCharge: Money.zero,
+      tax: Money.zero,
+      taxBase: Money.zero,
+      taxInclusive: true,
+      taxName: 'PPN',
+      taxRateText: '11%',
+      rounding: Money.zero,
+      grandTotal: Money(7000),
+      payments: [],
+      footer: 'Terima kasih',
+      status: 'held',
+      itemCount: 2,
+      paperMm: 58,
+    );
+    final l = ReceiptLabels(
+      cashier: 'Kasir',
+      customer: 'Pelanggan',
+      subtotal: 'Subtotal',
+      service: 'Layanan',
+      taxIncluded: (n, rate) => 'Termasuk $n $rate',
+      taxAdded: (n, rate) => '$n $rate',
+      taxBase: 'DPP',
+      rounding: 'Pembulatan',
+      total: 'Total',
+      change: 'Kembali',
+      tendered: 'Tunai',
+      kasbonDue: (d) => d,
+      cancelled: 'BATAL',
+      held: 'DITAHAN',
+      voided: 'VOID',
+      copy: 'SALINAN',
+      items: (n) => '$n item',
+      pointsEarned: (p) => '$p',
+    );
+    final heldOrder = await db.select(db.localOrders).getSingle();
+    await printing.printOrder(
+      order: heldOrder,
+      receipt: r,
+      labels: l,
+      staff: cashier,
+      storeId: store,
+    );
+    expect((await db.select(db.localOrders).getSingle()).printedAt, isNull);
+    expect(await db.select(db.syncQueue).get(), isEmpty);
+  });
 }

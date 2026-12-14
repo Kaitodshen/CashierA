@@ -179,43 +179,56 @@ ReportTable productsTable(
   AppLocalizations l10n,
   ProductsReport r,
   String subtitle,
-) => ReportTable(
-  title: l10n.reportTabProducts,
-  subtitle: subtitle,
-  columns: [
-    l10n.colProduct,
-    l10n.colSku,
-    l10n.colCategory,
-    l10n.colQty,
-    l10n.colRefundedQty,
-    l10n.colNet,
-    l10n.colCost,
-    l10n.colMargin,
-  ],
-  rows: [
-    for (final p in r.variants)
-      [
-        TextCell(p.name),
-        TextCell(p.sku ?? ''),
-        TextCell(p.category ?? ''),
-        QtyCell(p.quantity),
-        QtyCell(p.refundedQuantity),
-        MoneyCell(p.net),
-        MoneyCell(p.cost),
-        MoneyCell(p.margin),
-      ],
-  ],
-  totals: [
-    TextCell(l10n.totalRow),
-    const TextCell(''),
-    const TextCell(''),
-    QtyCell(Qty(r.variants.fold(0, (a, p) => a + p.quantity.milli))),
-    QtyCell(Qty(r.variants.fold(0, (a, p) => a + p.refundedQuantity.milli))),
-    MoneyCell(r.net),
-    MoneyCell(r.cost),
-    MoneyCell(r.margin),
-  ],
-);
+) {
+  final truncated = r.variantCount > r.variants.length;
+  final totalQty =
+      r.totalQuantity ??
+      (truncated
+          ? null
+          : Qty(r.variants.fold(0, (a, p) => a + p.quantity.milli)));
+  return ReportTable(
+    title: l10n.reportTabProducts,
+    subtitle: subtitle,
+    columns: [
+      l10n.colProduct,
+      l10n.colSku,
+      l10n.colCategory,
+      l10n.colQty,
+      l10n.colRefundedQty,
+      l10n.colNet,
+      l10n.colCost,
+      l10n.colMargin,
+    ],
+    rows: [
+      for (final p in r.variants)
+        [
+          TextCell(p.name),
+          TextCell(p.sku ?? ''),
+          TextCell(p.category ?? ''),
+          QtyCell(p.quantity),
+          QtyCell(p.refundedQuantity),
+          MoneyCell(p.net),
+          MoneyCell(p.cost),
+          MoneyCell(p.margin),
+        ],
+    ],
+    totals: [
+      TextCell(l10n.totalRow),
+      const TextCell(''),
+      const TextCell(''),
+      if (totalQty == null) const TextCell('—') else QtyCell(totalQty),
+      if (truncated)
+        const TextCell('—')
+      else
+        QtyCell(
+          Qty(r.variants.fold(0, (a, p) => a + p.refundedQuantity.milli)),
+        ),
+      MoneyCell(r.net),
+      MoneyCell(r.cost),
+      MoneyCell(r.margin),
+    ],
+  );
+}
 
 ReportTable categoriesTable(
   AppLocalizations l10n,

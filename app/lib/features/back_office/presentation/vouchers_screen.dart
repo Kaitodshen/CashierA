@@ -33,8 +33,9 @@ class VouchersScreen extends ConsumerWidget {
     if (result == null || !context.mounted) return;
     try {
       await ref.read(posAdminProvider).saveVoucher(result);
+      if (!context.mounted) return;
       ref.invalidate(adminVouchersProvider);
-      if (context.mounted) AppToast.success(context, l10n.commonSaved);
+      AppToast.success(context, l10n.commonSaved);
     } on BackendException catch (e) {
       if (context.mounted) AppToast.error(context, l10n.commonError(e.message));
     }
@@ -58,8 +59,13 @@ class VouchersScreen extends ConsumerWidget {
               label: Text(l10n.commonAdd),
             )
           : null,
-      body: vouchers.isLoading
+      body: vouchers.isLoading && list.isEmpty
           ? const Center(child: CircularProgressIndicator())
+          : vouchers.hasError
+          ? EmptyState(
+              icon: Icons.cloud_off_outlined,
+              message: l10n.commonError('${vouchers.error}'),
+            )
           : list.isEmpty
           ? EmptyState(
               icon: Icons.confirmation_number_outlined,
@@ -93,7 +99,13 @@ class VouchersScreen extends ConsumerWidget {
                           ),
                         l10n.voucherUsed(v.usedCount, '${v.maxUses ?? '∞'}'),
                         if (v.endsAt != null)
-                          l10n.voucherUntil(date.format(v.endsAt!.toLocal())),
+                          l10n.voucherUntil(
+                            date.format(
+                              v.endsAt!.toLocal().subtract(
+                                const Duration(days: 1),
+                              ),
+                            ),
+                          ),
                         if (!v.isActive) l10n.commonInactive,
                       ].join(' · '),
                     ),
@@ -118,18 +130,29 @@ class _VoucherDialog extends StatefulWidget {
 class _VoucherDialogState extends State<_VoucherDialog> {
   final _form = GlobalKey<FormState>();
   late final AdminVoucher _v =
-      widget.voucher ??
+      widget.voucher?.copy() ??
       AdminVoucher(code: '', discountType: 'percent', discountValue: 1000);
 
   Future<void> _pickDate({required bool start}) async {
     final now = DateTime.now();
+    final firstDate = DateTime(now.year - 1);
+    final lastDate = DateTime(now.year + 5);
+    final raw = start
+        ? _v.startsAt?.toLocal()
+        : _v.endsAt?.toLocal().subtract(const Duration(days: 1));
+    final candidate = raw ?? now;
+    final initialDate = candidate.isBefore(firstDate)
+        ? firstDate
+        : candidate.isAfter(lastDate)
+        ? lastDate
+        : candidate;
     final picked = await showDatePicker(
       context: context,
-      initialDate: (start ? _v.startsAt : _v.endsAt) ?? now,
-      firstDate: DateTime(now.year - 1),
-      lastDate: DateTime(now.year + 5),
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
     );
-    if (picked == null) return;
+    if (picked == null || !mounted) return;
     setState(() {
       if (start) {
         _v.startsAt = picked;
@@ -198,8 +221,10 @@ class _VoucherDialogState extends State<_VoucherDialog> {
                     ),
                   ],
                   selected: {_v.discountType},
-                  onSelectionChanged: (s) =>
-                      setState(() => _v.discountType = s.first),
+                  onSelectionChanged: (s) => setState(() {
+                    _v.discountType = s.first;
+                    if (_v.discountType == 'fixed') _v.maxDiscount = null;
+                  }),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 TextFormField(
@@ -339,6 +364,7 @@ class _VoucherDialogState extends State<_VoucherDialog> {
               return;
             }
             _form.currentState!.save();
+            if (_v.discountType == 'fixed') _v.maxDiscount = null;
             Navigator.of(context).pop(_v);
           },
           child: Text(l10n.commonSave),

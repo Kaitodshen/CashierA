@@ -194,10 +194,21 @@ class FnbService {
     required DiningTable table,
     required StaffMember staff,
   }) async {
+    if (!staff.can('pos.sell')) {
+      throw const PosPermissionException('pos.sell');
+    }
     if (table.heldOrder != null) {
       throw const PosStateException('table_has_open_order');
     }
     await _db.transaction(() async {
+      final held = await (_db.select(
+        _db.localOrders,
+      )..where((o) => o.status.equals('held'))).get();
+      for (final o in held) {
+        if ((jsonDecode(o.cartJson) as Map)['table_id'] == table.id) {
+          throw const PosStateException('table_has_open_order');
+        }
+      }
       final row =
           await (_db.select(_db.mirrorRecords)..where(
                 (r) =>

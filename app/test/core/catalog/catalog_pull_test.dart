@@ -17,6 +17,7 @@ class FakeSource implements CatalogSource {
   final tables = <String, List<Map<String, dynamic>>>{};
   final tombstones = <Tombstone>[];
   final requests = <String>[];
+  Future<void> Function(MirrorSpec spec)? onFetchChanged;
 
   void put(String table, Map<String, dynamic> row) {
     final rows = tables.putIfAbsent(table, () => []);
@@ -37,6 +38,7 @@ class FakeSource implements CatalogSource {
     required int limit,
   }) async {
     requests.add('${spec.table}@${since.toUtc().toIso8601String()}+$offset');
+    if (onFetchChanged != null) await onFetchChanged!(spec);
     final rows =
         (tables[spec.table] ?? [])
             .where(
@@ -56,7 +58,7 @@ class FakeSource implements CatalogSource {
   Future<List<Tombstone>> fetchTombstones({
     required int afterId,
     int limit = 1000,
-  }) async => tombstones.where((t) => t.id > afterId).toList();
+  }) async => tombstones.where((t) => t.id > afterId).take(limit).toList();
 }
 
 String ts(int minute) => DateTime.utc(2026, 11, 5, 3, minute).toIso8601String();
@@ -438,5 +440,189 @@ void main() {
       final r = await db.select(db.localReceivables).getSingle();
       expect((r.paidAmount, r.status), (15000, 'partial'));
     });
+
+    test(
+      'cursor does not advance while balances are skipped, so server updates '
+      'arrive once outbox drains',
+      () async {
+        source
+          ..put('customers', customer(45))
+          ..put('receivables', receivable(0, 'open'));
+        await service.pull();
+
+        // Enqueue a pending balance-changing item, then server updates points
+        // 30 minutes later (outside the 5-minute overlap window).
+        await db.syncQueueDao.enqueue(
+          entity: 'receivable_payment',
+          action: 'create',
+          clientUuid: 'q-1',
+          payload: const {'order_id': 'o-1'},
+        );
+        source
+          ..put('customers', customer(90)..['updated_at'] = ts(40))
+          ..put(
+            'receivables',
+            receivable(20000, 'partial')..['updated_at'] = ts(40),
+          );
+        await service.pull();
+        expect(
+          (await db.select(db.localCustomers).getSingle()).pointsBalance,
+          45,
+        );
+
+        // Drain the outbox: next pull must still fetch ts(40) because the
+        // cursor did not advance past ts(5).
+        final item = (await db.select(db.syncQueue).get()).single;
+        await db.syncQueueDao.markDone(item.id);
+        await service.pull();
+        expect(
+          (await db.select(db.localCustomers).getSingle()).pointsBalance,
+          90,
+        );
+        expect(
+          (await db.select(db.localReceivables).getSingle()).paidAmount,
+          20000,
+        );
+      },
+    );
+  });
+
+  test(
+    'stock enqueued mid-fetch is not overwritten and does not advance cursor',
+    () async {
+      await service.pull();
+      source.put('stock_levels', {
+        'store_id': store,
+        'variant_id': 'v-600',
+        'quantity': 12,
+        'updated_at': ts(40),
+      });
+      source.onFetchChanged = (spec) async {
+        if (spec.isStock) {
+          source.onFetchChanged = null;
+          await StockService(db).adjust(
+            storeId: store,
+            deviceCode: 'T1',
+            staff: manager,
+            variantId: 'v-600',
+            quantity: Qty.parse('5'),
+            reason: StockReason.stockIn,
+          );
+        }
+      };
+      final summary = await service.pull();
+      expect(summary.stockSkipped, isTrue);
+      expect((await catalog.findByCode('MNM-AIR-600'))!.stock, Qty.parse('17'));
+    },
+  );
+
+  test(
+    'dining_tables skipped while dining_table mutation is pending',
+    () async {
+      source.put('dining_tables', {
+        'id': 't-1',
+        'store_id': store,
+        'name': 'Meja 1',
+        'capacity': 4,
+        'status': 'cleaning',
+        'is_active': true,
+        'updated_at': ts(5),
+      });
+      await service.pull();
+      await db.syncQueueDao.enqueue(
+        entity: 'dining_table',
+        action: 'status',
+        clientUuid: 'dt-1',
+        payload: const {'table_id': 't-1', 'status': 'available'},
+      );
+      source.put('dining_tables', {
+        'id': 't-1',
+        'store_id': store,
+        'name': 'Meja 1',
+        'capacity': 4,
+        'status': 'occupied',
+        'is_active': true,
+        'updated_at': ts(40),
+      });
+      await service.pull();
+      final row = (await db.select(db.mirrorRecords).get()).single;
+      expect((jsonDecode(row.data) as Map)['status'], 'cleaning');
+    },
+  );
+
+  test('tombstones paginate across multiple pages', () async {
+    await service.pull();
+    final paged = CatalogPullService(
+      db: db,
+      source: source,
+      storeId: store,
+      pageSize: 2,
+      tombstonePageSize: 1,
+    );
+    source.tombstones.addAll([
+      const Tombstone(id: 1, table: 'product_variants', rowPk: {'id': 'v-600'}),
+      const Tombstone(
+        id: 2,
+        table: 'product_variants',
+        rowPk: {'id': 'v-bawang'},
+      ),
+    ]);
+    final summary = await paged.pull();
+    expect(summary.deleted, 2);
+    expect(await names(), isEmpty);
+  });
+
+  test('composite-key mirror specs specify secondaryOrderKey', () {
+    expect(
+      mirrorSpecFor('product_modifier_groups')?.secondaryOrderKey,
+      'group_id',
+    );
+    expect(mirrorSpecFor('promotion_stores')?.secondaryOrderKey, 'store_id');
+  });
+
+  test('submitOpname rejects negative counted quantities', () async {
+    await service.pull();
+    expect(
+      () => StockService(db).submitOpname(
+        storeId: store,
+        deviceCode: 'T1',
+        staff: manager,
+        counts: {'v-600': const Qty(-1000)},
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test('hasModifiers ignores inactive modifier groups', () async {
+    source
+      ..put('modifier_groups', {
+        'id': 'mg-1',
+        'name': 'Level Pedas',
+        'min_select': 0,
+        'max_select': 1,
+        'sort_order': 1,
+        'is_active': false,
+        'updated_at': ts(6),
+      })
+      ..put('product_modifier_groups', {
+        'product_id': 'p-air',
+        'group_id': 'mg-1',
+        'sort_order': 1,
+        'updated_at': ts(6),
+      });
+    await service.pull();
+    expect((await catalog.findByCode('MNM-AIR-600'))!.hasModifiers, isFalse);
+
+    source.put('modifier_groups', {
+      'id': 'mg-1',
+      'name': 'Level Pedas',
+      'min_select': 0,
+      'max_select': 1,
+      'sort_order': 1,
+      'is_active': true,
+      'updated_at': ts(7),
+    });
+    await service.pull();
+    expect((await catalog.findByCode('MNM-AIR-600'))!.hasModifiers, isTrue);
   });
 }

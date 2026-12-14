@@ -51,6 +51,25 @@ void main() {
         ['line1\nline2', 'x'],
       ]);
     });
+
+    test('mid-field unquoted double quotes are kept literally', () {
+      expect(decodeCsv('name,sku\nTV LED 32",TV-32\nKopi,KP-1\n'), [
+        ['name', 'sku'],
+        ['TV LED 32"', 'TV-32'],
+        ['Kopi', 'KP-1'],
+      ]);
+    });
+
+    test('leading blank lines do not break semicolon delimiter detection', () {
+      final result = parse(
+        '\n\n'
+        'product_name;sku;category;unit;price;cost\n'
+        'Gula;GLA-1;Sembako;pcs;18500;16200\n',
+      );
+      expect(result.issues, isEmpty);
+      expect(result.rows.single.productName, 'Gula');
+      expect(result.rows.single.row, 4);
+    });
   });
 
   group('parseCatalogTable', () {
@@ -182,9 +201,49 @@ void main() {
       }
       expect(codes(parse(big.toString())), [ImportIssueCode.tooManyRows]);
     });
+
+    test(
+      'blank Excel rows are skipped while preserving physical row numbers',
+      () {
+        final result = parse(
+          '$header\n'
+          'Gula,Default,GLA-1,,Sembako,pcs,18500,16200,yes,yes,,,,\n'
+          ',,,,,,,,,,,,,\n'
+          '\n'
+          'Kopi,Default,KOPI-1,,Minuman,pcs,bad,1000,yes,yes,,,,\n',
+        );
+        expect(result.rows, hasLength(1));
+        expect(result.issues.single.code, ImportIssueCode.priceFormat);
+        expect(result.issues.single.row, 5);
+      },
+    );
+
+    test(
+      'rejects ambiguous English thousands-comma quantities and huge values',
+      () {
+        final result = parse(
+          '$header\n'
+          'Gula,Default,GLA-1,,Sembako,pcs,18500,16200,yes,yes,'
+          '"1,000",100000000000,,\n',
+        );
+        expect(codes(result), [
+          ImportIssueCode.quantityFormat,
+          ImportIssueCode.quantityFormat,
+        ]);
+      },
+    );
   });
 
   group('encodeCatalogCsv', () {
+    test('encodeCsv handles empty input and neutralizes formulas', () {
+      expect(encodeCsv(const []), '');
+      expect(
+        encodeCsv(const [
+          ['=SUM(A1)', '+cmd', '-cmd', '@SUM', '-12.5', 'normal'],
+        ]),
+        "'=SUM(A1),'+cmd,'-cmd,'@SUM,-12.5,normal\n",
+      );
+    });
     test('round-trips through decode and parse', () {
       final csv = encodeCatalogCsv(
         [

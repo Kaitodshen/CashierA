@@ -87,6 +87,9 @@ class EscPosEncoder {
   static const _gs = 0x1D;
   static const _lf = 0x0A;
 
+  /// Maximum QR payload size supported by ESC/POS `GS ( k` (Model 2).
+  static const _maxQrBytes = 7089;
+
   /// `ESC @` then `ESC p 0 25 250`: pin 2, 50 ms on, 500 ms off.
   static Uint8List drawerKick() =>
       Uint8List.fromList(const [_esc, 0x40, _esc, 0x70, 0, 25, 250]);
@@ -117,7 +120,9 @@ class EscPosEncoder {
           }
           _modes(out);
         case PrintRule(:final char):
-          _line(out, foldToAscii(char).padRight(1).substring(0, 1) * columns);
+          final sanitized = char.replaceAll('\r', '-').replaceAll('\n', '-');
+          final ch = foldToAscii(sanitized).padRight(1, '-').substring(0, 1);
+          _line(out, ch * columns);
         case PrintFeed(:final lines):
           out.add([_esc, 0x64, lines.clamp(0, 255)]);
         case PrintQr(:final data, :final size):
@@ -146,16 +151,32 @@ class EscPosEncoder {
     ..addByte(_lf);
 
   List<String> _rowLines(String left, String right, int width) {
-    if (right.length >= width - 1) {
-      return [...wrapText(left, width), right.padLeft(width)];
+    final cleanLeft = left.replaceAll('\n', ' ');
+    final cleanRight = right.replaceAll('\n', ' ').trim();
+    if (cleanRight.length >= width - 1) {
+      final rightLines = [
+        for (final line in wrapText(cleanRight, width)) line.padLeft(width),
+      ];
+      return [...wrapText(cleanLeft, width), ...rightLines];
     }
-    final labelWidth = width - right.length - 1;
-    final label = wrapText(left, labelWidth);
-    return [label.first.padRight(labelWidth + 1) + right, ...label.skip(1)];
+    final labelWidth = width - cleanRight.length - 1;
+    final label = wrapText(cleanLeft, labelWidth);
+    return [
+      label.first.padRight(labelWidth + 1) + cleanRight,
+      ...label.skip(1),
+    ];
   }
 
   void _qr(BytesBuilder out, String data, int size) {
-    final bytes = latin1.encode(foldToAscii(data));
+    final bytes = utf8.encode(data);
+    if (bytes.isEmpty) return;
+    if (bytes.length > _maxQrBytes) {
+      throw ArgumentError.value(
+        data,
+        'data',
+        'QR payload exceeds $_maxQrBytes UTF-8 bytes',
+      );
+    }
     final length = bytes.length + 3;
     out
       ..add([_esc, 0x61, 1])
@@ -166,7 +187,7 @@ class EscPosEncoder {
       // Error correction M.
       ..add([_gs, 0x28, 0x6B, 3, 0, 49, 69, 49])
       // Store the data.
-      ..add([_gs, 0x28, 0x6B, length & 0xFF, length >> 8, 49, 80, 48])
+      ..add([_gs, 0x28, 0x6B, length & 0xFF, (length >> 8) & 0xFF, 49, 80, 48])
       ..add(bytes)
       // Print it.
       ..add([_gs, 0x28, 0x6B, 3, 0, 49, 81, 48])
@@ -176,27 +197,45 @@ class EscPosEncoder {
 }
 
 /// Splits [text] into lines of at most [width] characters, on spaces where
-/// possible. Explicit line breaks are kept.
+/// possible. Explicit line breaks and leading paragraph indentation are kept.
 List<String> wrapText(String text, int width) {
   if (width < 1) throw ArgumentError.value(width, 'width');
   final lines = <String>[];
   for (final paragraph in text.split('\n')) {
+    final trimmed = paragraph.trimLeft();
+    final words = trimmed.split(' ').where((w) => w.isNotEmpty).toList();
+    if (words.isEmpty) {
+      lines.add('');
+      continue;
+    }
+    final leading = paragraph.length - trimmed.length;
+    final indent = leading < width ? ' ' * leading : '';
     var current = '';
-    for (final word in paragraph.split(' ').where((w) => w.isNotEmpty)) {
-      var rest = word;
-      if (current.isNotEmpty && current.length + 1 + rest.length <= width) {
+    for (var i = 0; i < words.length; i++) {
+      var rest = words[i];
+      if (i == 0 && indent.isNotEmpty) {
+        if (indent.length + rest.length <= width) {
+          current = '$indent$rest';
+          continue;
+        }
+        final take = width - indent.length;
+        lines.add('$indent${rest.substring(0, take)}');
+        rest = rest.substring(take);
+      } else if (current.isNotEmpty &&
+          current.length + 1 + rest.length <= width) {
         current = '$current $rest';
         continue;
+      } else if (current.isNotEmpty) {
+        lines.add(current);
+        current = '';
       }
-      if (current.isNotEmpty) lines.add(current);
-      current = '';
       while (rest.length > width) {
         lines.add(rest.substring(0, width));
         rest = rest.substring(width);
       }
       current = rest;
     }
-    lines.add(current);
+    if (current.isNotEmpty) lines.add(current);
   }
   return lines;
 }
@@ -223,6 +262,7 @@ const _fold = {
 String foldToAscii(String text) {
   final out = StringBuffer();
   for (final rune in text.runes) {
+    if (rune >= 0x0300 && rune <= 0x036F) continue;
     final char = String.fromCharCode(rune);
     final folded = _fold[char];
     if (folded != null) {

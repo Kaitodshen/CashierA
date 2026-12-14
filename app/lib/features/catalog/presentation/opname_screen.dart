@@ -7,12 +7,18 @@ import 'package:cashiera/core/design_system/widgets/toasts.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
 import 'package:cashiera/core/providers.dart';
 import 'package:cashiera/core/session/session_controller.dart';
-import 'package:cashiera/features/catalog/presentation/catalog_providers.dart';
 import 'package:cashiera/features/pos_home/presentation/widgets/terminal_status_chip.dart';
 import 'package:cashiera_core/cashiera_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:go_router/go_router.dart';
+
+final StreamProviderFamily<List<CatalogItem>, String> _opnameItemsProvider =
+    StreamProvider.autoDispose.family<List<CatalogItem>, String>(
+      (ref, search) =>
+          ref.watch(terminalCatalogProvider).watchItems(search: search),
+    );
 
 /// Stock count on the terminal: type what is on the shelf, submit once.
 /// Only the rows filled in are changed. Works offline.
@@ -26,7 +32,20 @@ class OpnameScreen extends ConsumerStatefulWidget {
 class _OpnameScreenState extends ConsumerState<OpnameScreen> {
   final _counts = <String, Qty>{};
   final _invalid = <String>{};
+  final _controllers = <String, TextEditingController>{};
+  String _search = '';
   bool _busy = false;
+
+  TextEditingController _controllerFor(String variantId) =>
+      _controllers.putIfAbsent(variantId, TextEditingController.new);
+
+  @override
+  void dispose() {
+    for (final c in _controllers.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
 
   void _onChanged(CatalogItem item, String text) {
     setState(() {
@@ -51,6 +70,7 @@ class _OpnameScreenState extends ConsumerState<OpnameScreen> {
   }
 
   Future<void> _submit() async {
+    if (_busy) return;
     final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -75,6 +95,7 @@ class _OpnameScreenState extends ConsumerState<OpnameScreen> {
     final device = session?.device;
     final staff = session?.staff;
     if (device == null || staff == null) return;
+    final sync = ref.read(syncSchedulerProvider.notifier);
     setState(() => _busy = true);
     try {
       await ref
@@ -85,7 +106,7 @@ class _OpnameScreenState extends ConsumerState<OpnameScreen> {
             staff: staff,
             counts: Map.of(_counts),
           );
-      ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+      sync.syncNow().ignore();
       if (!mounted) return;
       AppToast.success(context, l10n.opnameDone);
       context.go(AppRoutes.catalog);
@@ -100,7 +121,8 @@ class _OpnameScreenState extends ConsumerState<OpnameScreen> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final items =
-        (ref.watch(catalogItemsProvider).value ?? const <CatalogItem>[])
+        (ref.watch(_opnameItemsProvider(_search)).value ??
+                const <CatalogItem>[])
             .where((i) => i.trackStock)
             .toList();
     final canSubmit = _counts.isNotEmpty && _invalid.isEmpty && !_busy;
@@ -126,7 +148,7 @@ class _OpnameScreenState extends ConsumerState<OpnameScreen> {
                 prefixIcon: const Icon(Icons.search),
                 helperText: l10n.opnameHint,
               ),
-              onChanged: ref.read(catalogQueryProvider.notifier).setSearch,
+              onChanged: (v) => setState(() => _search = v),
             ),
           ),
           Expanded(
@@ -154,6 +176,7 @@ class _OpnameScreenState extends ConsumerState<OpnameScreen> {
                           width: 120,
                           child: TextField(
                             key: Key('opname-count-${item.sku}'),
+                            controller: _controllerFor(item.variantId),
                             textAlign: TextAlign.end,
                             keyboardType: TextInputType.numberWithOptions(
                               decimal: item.allowDecimal,

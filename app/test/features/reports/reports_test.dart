@@ -249,6 +249,58 @@ void main() {
     expect(changeText(const Money(27500), const Money(55000)), '-50%');
     expect(changeText(const Money(110), const Money(100)), '+10%');
     expect(changeText(const Money(5), Money.zero), isNull);
+    expect(changeText(const Money(50000), const Money(-100000)), '+150%');
+    expect(changeText(const Money(-150000), const Money(-100000)), '-50%');
+  });
+
+  test('productsTable does not sum truncated variant quantities as totals', () {
+    final truncated = ProductsReport.fromJson(const {
+      'variants': [
+        {
+          'name': 'Item A',
+          'sku': 'A-1',
+          'category': 'Cat',
+          'quantity': 5,
+          'refunded_quantity': 1,
+          'net': 50000,
+          'refunded': 10000,
+          'cost': 30000,
+          'margin': 20000,
+        },
+      ],
+      'variant_count': 600,
+      'categories': <Map<String, dynamic>>[],
+      'totals': {
+        'quantity': 999,
+        'net': 1000000,
+        'cost': 600000,
+        'margin': 400000,
+        'refunded': 20000,
+      },
+    });
+    final table = productsTable(l10n, truncated, 'Pusat');
+    expect((table.totals![3] as QtyCell).value, Qty.parse('999'));
+    expect((table.totals![4] as TextCell).text, '—');
+
+    final truncatedNoTotalQty = ProductsReport.fromJson(const {
+      'variants': [
+        {
+          'name': 'Item A',
+          'quantity': 5,
+          'refunded_quantity': 1,
+          'net': 50000,
+          'refunded': 10000,
+          'cost': 30000,
+          'margin': 20000,
+        },
+      ],
+      'variant_count': 600,
+      'categories': <Map<String, dynamic>>[],
+      'totals': {'net': 1000000, 'cost': 600000, 'margin': 400000},
+    });
+    final tableNoQty = productsTable(l10n, truncatedNoTotalQty, 'Pusat');
+    expect((tableNoQty.totals![3] as TextCell).text, '—');
+    expect((tableNoQty.totals![4] as TextCell).text, '—');
   });
 
   test('the sales table reconciles: Σ rows = totals row', () {
