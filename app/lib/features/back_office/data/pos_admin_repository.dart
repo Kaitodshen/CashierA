@@ -37,6 +37,24 @@ class StoreSettingsDraft {
   String receiptFooter;
   int receiptPaperMm;
 
+  StoreSettingsDraft copy() => StoreSettingsDraft.fromJson({
+    'store_id': storeId,
+    'tax_enabled': taxEnabled,
+    'tax_name': taxName,
+    'tax_rate_bps': taxRateBps,
+    'tax_inclusive': taxInclusive,
+    'service_charge_enabled': serviceChargeEnabled,
+    'service_charge_bps': serviceChargeBps,
+    'service_charge_taxable': serviceChargeTaxable,
+    'rounding_mode': roundingMode,
+    'rounding_unit': roundingUnit,
+    'discount_approval_bps': discountApprovalBps,
+    'kasbon_enabled': kasbonEnabled,
+    'receipt_header': receiptHeader,
+    'receipt_footer': receiptFooter,
+    'receipt_paper_mm': receiptPaperMm,
+  });
+
   Map<String, dynamic> toJson() => {
     'tax_enabled': taxEnabled,
     'tax_name': taxName.trim(),
@@ -132,6 +150,22 @@ class AdminVoucher {
   DateTime? endsAt;
   bool isActive;
 
+  AdminVoucher copy() => AdminVoucher(
+    id: id,
+    code: code,
+    description: description,
+    discountType: discountType,
+    discountValue: discountValue,
+    maxDiscount: maxDiscount,
+    minSubtotal: minSubtotal,
+    maxUses: maxUses,
+    usedCount: usedCount,
+    perCustomerLimit: perCustomerLimit,
+    startsAt: startsAt,
+    endsAt: endsAt,
+    isActive: isActive,
+  );
+
   /// Writable columns only (used_count is kept by the database).
   Map<String, dynamic> toJson() => {
     'code': code.trim().toUpperCase(),
@@ -140,7 +174,7 @@ class AdminVoucher {
         : description!.trim(),
     'discount_type': discountType,
     'discount_value': discountValue,
-    'max_discount': maxDiscount,
+    'max_discount': discountType == 'fixed' ? null : maxDiscount,
     'min_subtotal': minSubtotal,
     'max_uses': maxUses,
     'per_customer_limit': perCustomerLimit,

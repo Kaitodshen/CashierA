@@ -164,7 +164,7 @@ final class CartControllerProvider
   }
 }
 
-String _$cartControllerHash() => r'68d5c85c64795ab3ffa93ec7be37e8bc5dcec8d0';
+String _$cartControllerHash() => r'02ac48d6203b35153f179c4c5a587f50fb15b5fd';
 
 /// The bill being rung up. Lives across screens (sell → pay → back) and
 /// across staff switches, until it is finished, held or cleared.
@@ -290,7 +290,7 @@ final class CurrentBillProvider extends $FunctionalProvider<Bill?, Bill?, Bill?>
   }
 }
 
-String _$currentBillHash() => r'8c57aee17eca84618f1cb90572a9e08ef14fb019';
+String _$currentBillHash() => r'144216819cf6d271ff8b717d84d505133fc94517';
 
 /// The current cart priced with this store's settings and the promotions
 /// active right now.

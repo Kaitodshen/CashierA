@@ -7,9 +7,12 @@ on:
     branches: [main, 'phase-*']
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   database:
@@ -37,6 +40,15 @@ jobs:
           node-version: 24
       - run: npm test
         working-directory: supabase/functions
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Deno type-check Edge Functions
+        run: >-
+          deno check
+          supabase/functions/qris-create/index.ts
+          supabase/functions/qris-cancel/index.ts
+          supabase/functions/midtrans-webhook/index.ts
 
   flutter:
     name: Core, app, web build
@@ -55,6 +67,7 @@ jobs:
           dart format --output=none --set-exit-if-changed lib test
           dart analyze --fatal-infos
           dart test
+          dart test -p node test/money_test.dart test/pricing/allocation_test.dart
       - name: App
         working-directory: app
         run: |

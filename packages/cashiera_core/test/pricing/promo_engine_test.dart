@@ -164,6 +164,113 @@ void main() {
       );
       expect(itemDiscounts(b), [0, 3000]);
     });
+
+    test('overlapping scopes do not starve the buy pool', () {
+      final b = bill(
+        [
+          line('coffee', 15000, product: 'p-coffee'),
+          line('cake', 25000, product: 'p-cake'),
+        ],
+        [
+          promo('buy_x_get_y', {
+            'buy': {'scope': scope('product_ids', 'p-coffee'), 'quantity': 1},
+            'get': {
+              'scope': {'all': true},
+              'quantity': 1,
+              'discount': percent(10000),
+            },
+          }),
+        ],
+      );
+      expect(itemDiscounts(b), [0, 25000]);
+    });
+
+    test('non-stackable buy X get Y locks the buy line too', () {
+      final b = bill(
+        [
+          line('shampoo', 25000, product: 'p-shampoo'),
+          line('sabun', 6000, product: 'p-sabun'),
+        ],
+        [
+          promo(
+            'buy_x_get_y',
+            {
+              'buy': {
+                'scope': scope('product_ids', 'p-shampoo'),
+                'quantity': 1,
+              },
+              'get': {
+                'scope': scope('product_ids', 'p-sabun'),
+                'quantity': 1,
+                'discount': percent(5000),
+              },
+            },
+            id: 'b1g1',
+            priority: 10,
+          ),
+          promo(
+            'happy_hour',
+            {
+              'scope': scope('product_ids', 'p-shampoo'),
+              'discount': percent(1000),
+            },
+            id: 'hh',
+            priority: 20,
+          ),
+        ],
+      );
+      expect(itemDiscounts(b), [0, 3000]);
+      expect(b.discounts.single.promotionId, 'b1g1');
+    });
+
+    test('stacked buy X get Y discounts off remaining after earlier promo', () {
+      final b = bill(
+        [line('mie', 10000, qty: '2', product: 'p-mie')],
+        [
+          promo(
+            'happy_hour',
+            {'scope': scope('product_ids', 'p-mie'), 'discount': percent(5000)},
+            id: 'hh',
+            priority: 10,
+            stackable: true,
+          ),
+          promo(
+            'buy_x_get_y',
+            {
+              'buy': {'scope': scope('product_ids', 'p-mie'), 'quantity': 1},
+              'get': {
+                'scope': scope('product_ids', 'p-mie'),
+                'quantity': 1,
+                'discount': percent(10000),
+              },
+            },
+            id: 'bogo',
+            priority: 20,
+            stackable: true,
+          ),
+        ],
+      );
+      // 20.000 -> 50% off = 10.000 (5.000 each) -> BOGO takes 5.000.
+      expect(itemDiscounts(b), [15000]);
+      expect(b.net, const Money(5000));
+    });
+
+    test('zero or negative buy/get quantities do not infinite-loop', () {
+      final b = bill(
+        [line('mie', 3500, qty: '3', product: 'p-mie')],
+        [
+          promo('buy_x_get_y', {
+            'buy': {'scope': scope('product_ids', 'p-mie'), 'quantity': 0},
+            'get': {
+              'scope': scope('product_ids', 'p-mie'),
+              'quantity': 1,
+              'discount': percent(10000),
+            },
+          }),
+        ],
+      );
+      expect(b.itemDiscount, Money.zero);
+    });
   });
 
   group('bundle', () {
@@ -230,6 +337,65 @@ void main() {
         const Money(1000),
       );
     });
+
+    test('overlapping component scopes still match valid bundles', () {
+      final overlap = promo('bundle', {
+        'components': [
+          {'scope': scope('category_ids', 'c-drink'), 'quantity': 1},
+          {'scope': scope('product_ids', 'p-coffee'), 'quantity': 1},
+        ],
+        'bundle_price': 25000,
+      });
+      final b = bill(
+        [
+          line('coffee', 20000, product: 'p-coffee', category: 'c-drink'),
+          line('tea', 15000, product: 'p-tea', category: 'c-drink'),
+        ],
+        [overlap],
+      );
+      // 20.000 + 15.000 = 35.000 -> bundle 25.000 -> 10.000 saving.
+      expect(b.itemDiscount, const Money(10000));
+      expect(b.net, const Money(25000));
+    });
+
+    test('stacked bundle compares bundle price against remaining value', () {
+      final b = bill(
+        [line('a', 10000, product: 'p-a'), line('b', 10000, product: 'p-b')],
+        [
+          promo(
+            'happy_hour',
+            {'scope': scope('product_ids', 'p-a'), 'discount': percent(5000)},
+            id: 'hh',
+            priority: 10,
+            stackable: true,
+          ),
+          promo(
+            'bundle',
+            {
+              'components': [
+                {'scope': scope('product_ids', 'p-a'), 'quantity': 1},
+                {'scope': scope('product_ids', 'p-b'), 'quantity': 1},
+              ],
+              'bundle_price': 16000,
+            },
+            id: 'bnd',
+            priority: 20,
+            stackable: true,
+          ),
+        ],
+      );
+      // Remaining is 5.000 + 10.000 = 15.000, below 16.000 bundle price.
+      expect(itemDiscounts(b), [5000, 0]);
+      expect(b.net, const Money(15000));
+    });
+
+    test('empty or zero-qty bundle components do not infinite-loop', () {
+      final emptyBundle = promo('bundle', {
+        'components': <Map<String, dynamic>>[],
+        'bundle_price': 1000,
+      });
+      expect(bill([line('a', 5000)], [emptyBundle]).itemDiscount, Money.zero);
+    });
   });
 
   group('tiered quantity', () {
@@ -268,6 +434,23 @@ void main() {
         ],
       );
       expect(itemDiscounts(b), [7500, 5400]);
+    });
+
+    test('unsorted tiers still pick the highest reached tier', () {
+      final unsorted = promo('tiered_qty', {
+        'scope': scope('variant_ids', 'v-air'),
+        'tiers': [
+          {'min_quantity': 24, 'discount': percent(1000)},
+          {'min_quantity': 12, 'discount': percent(500)},
+        ],
+      });
+      expect(
+        bill(
+          [line('air', 4000, qty: '24', variant: 'v-air')],
+          [unsorted],
+        ).itemDiscount,
+        const Money(9600),
+      );
     });
   });
 

@@ -3500,6 +3500,24 @@ abstract class AppLocalizations {
   /// **'Alasan: {reason}'**
   String refundSlipReason(String reason);
 
+  /// No description provided for @posErrOrderClosed.
+  ///
+  /// In id, this message translates to:
+  /// **'Pesanan ini sudah selesai atau dibatalkan.'**
+  String get posErrOrderClosed;
+
+  /// No description provided for @posErrNotHeld.
+  ///
+  /// In id, this message translates to:
+  /// **'Pesanan ini sudah tidak ditahan.'**
+  String get posErrNotHeld;
+
+  /// No description provided for @posErrKasbonDisabled.
+  ///
+  /// In id, this message translates to:
+  /// **'Kasbon tidak aktif di toko ini.'**
+  String get posErrKasbonDisabled;
+
   /// No description provided for @posErrShiftClosed.
   ///
   /// In id, this message translates to:
@@ -5405,8 +5423,14 @@ abstract class AppLocalizations {
   /// No description provided for @qrisOffline.
   ///
   /// In id, this message translates to:
-  /// **'Tidak ada koneksi. QRIS dinamis butuh internet; pakai tunai atau stiker QRIS.'**
+  /// **'Koneksi terputus. Coba lagi untuk memeriksa QR yang sama sebelum meminta pembayaran lain.'**
   String get qrisOffline;
+
+  /// No description provided for @qrisUnconfirmed.
+  ///
+  /// In id, this message translates to:
+  /// **'Status pembayaran belum pasti. Jangan minta pelanggan membayar lagi.'**
+  String get qrisUnconfirmed;
 
   /// No description provided for @qrisNotConfigured.
   ///

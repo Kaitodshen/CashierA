@@ -35,5 +35,22 @@ void main() {
       expect(() => divRoundHalfUp(-1, 2), throwsArgumentError);
       expect(() => divRoundHalfUp(1, 0), throwsArgumentError);
     });
+
+    test('handles large numerators without 2*n overflow', () {
+      // Exercise the largest exact integer on each target. JavaScript bit
+      // shifts operate on 32 bits, even for operands that fit in 53 bits.
+      const bits = bool.fromEnvironment('dart.library.js_interop') ? 53 : 63;
+      final big = (BigInt.two.pow(bits) - BigInt.one).toInt();
+      expect(divRoundHalfUp(big, 2), BigInt.two.pow(bits - 1).toInt());
+      expect(divRoundHalfUp(big, big), 1);
+      expect(
+        mulDivRoundHalfUp(10000000000, 10000000000, 30000000000),
+        3333333333,
+      );
+      expect(
+        mulDivRoundHalfUp(10000000000, 20000000000, 30000000000),
+        6666666667,
+      );
+    });
   });
 }

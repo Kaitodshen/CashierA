@@ -1,10 +1,37 @@
 import 'dart:convert';
 
+import 'package:cashiera/core/catalog/catalog_item.dart';
+import 'package:cashiera/core/design_system/theme.dart';
+import 'package:cashiera/core/design_system/visual_effects.dart';
+import 'package:cashiera/core/l10n/l10n.dart';
+import 'package:cashiera/core/pos/cart.dart';
+import 'package:cashiera/features/sell/presentation/sell_dialogs.dart';
 import 'package:cashiera/features/sell/presentation/sell_providers.dart';
+import 'package:cashiera_core/cashiera_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/till_harness.dart';
+
+const _sampleItem = CatalogItem(
+  variantId: 'v-1',
+  productId: 'p-1',
+  productName: 'Kopi Susu',
+  variantName: 'Default',
+  sku: 'KOPI-1',
+  barcode: null,
+  categoryId: null,
+  unitCode: 'pcs',
+  allowDecimal: false,
+  basePrice: Money(20000),
+  priceOverride: null,
+  isTaxable: true,
+  trackStock: false,
+  stock: Qty.zero,
+  reorderPoint: null,
+  isAvailable: true,
+);
 
 void main() {
   testWidgets('a full cash sale works offline, from shift to receipt', (
@@ -102,5 +129,116 @@ void main() {
     expect(container.read(cartControllerProvider).isEmpty, isTrue);
 
     await tester.pumpWidget(const SizedBox());
+  });
+
+  test('cart mutations clear manager approval and customer switch resets '
+      'points; step ignores missing lineId', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final cart = container.read(cartControllerProvider.notifier)
+      ..add(_sampleItem)
+      ..setBillDiscount(const PercentDiscount(5000))
+      ..setApprover('e-budi');
+    expect(container.read(cartControllerProvider).approvedBy, 'e-budi');
+
+    // Adding an item clears approval.
+    cart.add(_sampleItem);
+    expect(container.read(cartControllerProvider).approvedBy, isNull);
+
+    // Changing quantity / stepping clears approval.
+    final lineId = container.read(cartControllerProvider).lines.single.id;
+    cart
+      ..setApprover('e-budi')
+      ..step(lineId, 1);
+    expect(container.read(cartControllerProvider).approvedBy, isNull);
+
+    cart
+      ..setApprover('e-budi')
+      ..setQuantity(lineId, const Qty(4000));
+    expect(container.read(cartControllerProvider).approvedBy, isNull);
+
+    // Discounts, vouchers, and points clear approval.
+    cart
+      ..setApprover('e-budi')
+      ..setLineDiscount(lineId, const FixedDiscount(1000));
+    expect(container.read(cartControllerProvider).approvedBy, isNull);
+
+    cart
+      ..setApprover('e-budi')
+      ..setVoucher('PROMO');
+    expect(container.read(cartControllerProvider).approvedBy, isNull);
+
+    cart
+      ..setCustomer(const CartCustomer(id: 'c-1', name: 'A'))
+      ..setPointsToRedeem(20)
+      ..setApprover('e-budi')
+      ..setCustomer(const CartCustomer(id: 'c-2', name: 'B'));
+    expect(container.read(cartControllerProvider).pointsToRedeem, 0);
+    expect(container.read(cartControllerProvider).approvedBy, isNull);
+
+    // Removing line clears approval; stepping a missing line does not throw.
+    cart
+      ..setApprover('e-budi')
+      ..remove(lineId);
+    expect(container.read(cartControllerProvider).approvedBy, isNull);
+    expect(() => cart.step(lineId, -1), returnsNormally);
+  });
+
+  testWidgets('optional single-select modifier can be deselected', (
+    tester,
+  ) async {
+    List<CartModifier>? picked;
+    const groups = [
+      ModifierGroupOption(
+        id: 'g-1',
+        name: 'Topping',
+        minSelect: 0,
+        maxSelect: 1,
+        options: [
+          ModifierOption(id: 'o-1', name: 'Boba', priceDelta: Money(5000)),
+        ],
+      ),
+    ];
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          visualEffectsProvider.overrideWith((ref) => Stream.value(true)),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          locale: const Locale('id'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () async {
+                  picked = await showModifierSheet(
+                    context,
+                    item: _sampleItem,
+                    groups: groups,
+                  );
+                },
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    // Select, then tap again to deselect.
+    await tester.tap(find.text('Boba +Rp 5.000'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Boba +Rp 5.000'));
+    await tester.pumpAndSettle();
+
+    await tapKey(tester, 'modifier-add');
+    expect(picked, isEmpty);
   });
 }

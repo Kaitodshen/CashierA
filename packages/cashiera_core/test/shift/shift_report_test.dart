@@ -244,14 +244,47 @@ void main() {
       expect(c.countedCash, isNull);
     });
 
-    test('top items net of refunded quantity, biggest first', () {
+    test('top items net of refunded quantity and amount, biggest first', () {
       expect(
         report.topItems.map(
           (t) => (t.name, t.quantity.toPlain(), t.net.rupiah),
         ),
-        [('Mie Goreng', '7', 59000), ('Air 600 ml', '2', 21000)],
+        [('Mie Goreng', '7', 49000), ('Air 600 ml', '2', 21000)],
       );
     });
+
+    test(
+      'fully refunded items are excluded and explicit refundedAmounts apply',
+      () {
+        final r = ShiftReport.build(
+          shift: shift,
+          orders: [
+            ShiftOrder.fromPayload(
+              payload(
+                id: 'o-full-refund',
+                grand: 30000,
+                payments: [pay('m-cash', 'cash', 30000)],
+                items: [
+                  item('i-a', 'v-a', 'Item A', '2.000', 20000),
+                  item('i-b', 'v-b', 'Item B', '2.000', 10000),
+                ],
+              ),
+              status: 'completed',
+              shiftId: 's-2',
+              refundedQuantities: const {'i-a': Qty(2000), 'i-b': Qty.one},
+              refundedAmounts: const {'i-a': Money(20000), 'i-b': Money(4500)},
+            ),
+          ],
+          refunds: const [],
+          movements: const [],
+          methods: methods,
+        );
+        expect(
+          r.topItems.map((t) => (t.name, t.quantity.toPlain(), t.net.rupiah)),
+          [('Item B', '1', 5500)],
+        );
+      },
+    );
 
     test('a closed shift gives a Z report with the difference', () {
       final z = ShiftReport.build(

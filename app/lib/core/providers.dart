@@ -16,6 +16,7 @@ import 'package:cashiera/core/pos/pos_services.dart';
 import 'package:cashiera/core/printing/printer_service.dart';
 import 'package:cashiera/core/printing/printer_setting.dart';
 import 'package:cashiera/core/printing/printer_transport.dart';
+import 'package:cashiera/core/session/session_controller.dart';
 import 'package:cashiera/core/sync/supabase_sync_transport.dart';
 import 'package:cashiera/core/sync/sync_engine.dart';
 import 'package:cashiera/core/sync/sync_item.dart';
@@ -107,12 +108,18 @@ CustomerService customerService(Ref ref) =>
 /// The gateway for dynamic QRIS, chosen by `PAYMENT_GATEWAY`, or null when
 /// none is set up (the till then hides gateway methods).
 @Riverpod(keepAlive: true)
-PaymentGateway? paymentGateway(Ref ref) =>
-    switch (ref.watch(appEnvProvider).paymentGateway) {
-      'midtrans' => SupabaseGateway(ref.watch(supabaseClientProvider)),
-      'mock' => MockGateway(autoPayAfter: const Duration(seconds: 8)),
-      _ => null,
-    };
+PaymentGateway? paymentGateway(Ref ref) {
+  switch (ref.watch(appEnvProvider).paymentGateway) {
+    case 'midtrans':
+      return SupabaseGateway(ref.watch(supabaseClientProvider));
+    case 'mock':
+      final gateway = MockGateway(autoPayAfter: const Duration(seconds: 8));
+      ref.onDispose(() => unawaited(gateway.dispose()));
+      return gateway;
+    default:
+      return null;
+  }
+}
 
 @Riverpod(keepAlive: true)
 FnbService fnbService(Ref ref) => FnbService(ref.watch(appDatabaseProvider));
@@ -182,15 +189,17 @@ class SyncScheduler extends _$SyncScheduler {
   static const interval = Duration(seconds: 15);
   static const keepDone = Duration(days: 7);
 
+  Future<void>? _startup;
+
   @override
   SyncRunSummary? build() {
     final engine = ref.watch(syncEngineProvider);
     final dao = ref.watch(appDatabaseProvider).syncQueueDao;
-    unawaited(() async {
+    _startup = () async {
       await engine.recoverInterrupted();
       await dao.pruneDone(clock.now().subtract(keepDone));
-      await syncNow();
-    }());
+    }();
+    unawaited(syncNow());
     ref.listen(onlineProvider, (previous, next) {
       if (next.value == true && previous?.value != true) unawaited(syncNow());
     });
@@ -200,8 +209,12 @@ class SyncScheduler extends _$SyncScheduler {
   }
 
   Future<SyncRunSummary> syncNow() async {
+    await _startup;
     final summary = await ref.read(syncEngineProvider).runOnce();
     if (!summary.skippedBecauseBusy && ref.mounted) state = summary;
+    if (summary.deviceRevoked && ref.mounted) {
+      await ref.read(sessionControllerProvider.notifier).handleRevoked();
+    }
     return summary;
   }
 }

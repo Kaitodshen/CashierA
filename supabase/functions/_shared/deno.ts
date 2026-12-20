@@ -3,6 +3,7 @@
 
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import type { Charge, Deps, GatewayDb, Reply } from './handlers.ts';
+import type { ChargeStatus } from './midtrans.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -19,6 +20,25 @@ export function reply(r: Reply): Response {
     status: r.status,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   });
+}
+
+/** Server-to-server webhook reply (no wildcard CORS headers). */
+export function webhookReply(r: Reply): Response {
+  return new Response(JSON.stringify(r.body), {
+    status: r.status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+export function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return v != null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function parseExpiryMinutes(raw: string | undefined): number {
+  const trimmed = raw?.trim() ?? '';
+  if (!trimmed) return 15;
+  const parsed = Number(trimmed);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 15;
 }
 
 type RpcError = { message: string; hint?: string; code?: string };
@@ -47,6 +67,7 @@ export function gatewayDeps(req: Request | null): Deps {
   const db: GatewayDb = {
     open: (input) => call<Charge>(caller, 'gateway_charge_open', { p: input }),
     statusAsCaller: (id) => call<Charge>(caller, 'gateway_charge_status', { p_id: id }),
+    authorizeCancelAsCaller: (id) => call<Charge>(caller, 'gateway_charge_cancel_authorize', { p_id: id }),
     attach: (id, ref, qr, expiresAt, raw) =>
       call<Charge>(service, 'gateway_charge_attach', {
         p_id: id,
@@ -63,12 +84,19 @@ export function gatewayDeps(req: Request | null): Deps {
         p_transaction_id: trx,
         p_raw: raw,
       }),
+    logMismatch: async (id: string, reported: number | null, status: ChargeStatus) => {
+      await call<unknown>(service, 'gateway_charge_log_mismatch', {
+        p_id: id,
+        p_reported: reported,
+        p_status: status,
+      });
+    },
   };
   return {
     db,
     fetch,
     serverKey: Deno.env.get('MIDTRANS_SERVER_KEY') ?? '',
     isProduction: Deno.env.get('MIDTRANS_IS_PRODUCTION') === 'true',
-    expiryMinutes: Number(Deno.env.get('QRIS_EXPIRY_MINUTES') ?? '15'),
+    expiryMinutes: parseExpiryMinutes(Deno.env.get('QRIS_EXPIRY_MINUTES')),
   };
 }

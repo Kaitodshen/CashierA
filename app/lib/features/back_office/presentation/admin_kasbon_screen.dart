@@ -77,7 +77,10 @@ class _AdminKasbonScreenState extends ConsumerState<AdminKasbonScreen> {
                       r.kasbonLimit != null &&
                       r.outstanding.rupiah > r.kasbonLimit!.rupiah;
                   return Column(
-                    key: Key('admin-kasbon-${r.customerId}'),
+                    key: Key(
+                      'admin-kasbon-${r.storeId ?? r.storeName}-'
+                      '${r.customerId}',
+                    ),
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [

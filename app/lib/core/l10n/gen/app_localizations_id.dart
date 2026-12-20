@@ -1972,6 +1972,15 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
+  String get posErrOrderClosed => 'Pesanan ini sudah selesai atau dibatalkan.';
+
+  @override
+  String get posErrNotHeld => 'Pesanan ini sudah tidak ditahan.';
+
+  @override
+  String get posErrKasbonDisabled => 'Kasbon tidak aktif di toko ini.';
+
+  @override
   String get posErrShiftClosed => 'Shift sudah ditutup.';
 
   @override
@@ -3160,7 +3169,11 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get qrisOffline =>
-      'Tidak ada koneksi. QRIS dinamis butuh internet; pakai tunai atau stiker QRIS.';
+      'Koneksi terputus. Coba lagi untuk memeriksa QR yang sama sebelum meminta pembayaran lain.';
+
+  @override
+  String get qrisUnconfirmed =>
+      'Status pembayaran belum pasti. Jangan minta pelanggan membayar lagi.';
 
   @override
   String get qrisNotConfigured => 'Payment gateway belum diatur.';

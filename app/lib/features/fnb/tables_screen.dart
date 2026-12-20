@@ -47,6 +47,10 @@ class TablesScreen extends ConsumerWidget {
     final busyCart = !cart.isEmpty || cart.version > 0;
 
     if (table.heldOrder case final order?) {
+      if (cart.orderId != order.id && cart.gatewayTenders.isNotEmpty) {
+        AppToast.error(context, l10n.sellClearPaidQris);
+        return;
+      }
       if (busyCart && cart.orderId != order.id) {
         AppToast.error(context, l10n.tableFinishCurrent);
         return;
@@ -83,9 +87,10 @@ class TablesScreen extends ConsumerWidget {
     final l10n = context.l10n;
     final staff = ref.read(sessionControllerProvider).value?.staff;
     if (staff == null) return;
+    final sync = ref.read(syncSchedulerProvider.notifier);
     try {
       await ref.read(fnbServiceProvider).clearTable(table: table, staff: staff);
-      ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+      sync.syncNow().ignore();
       if (context.mounted) {
         AppToast.success(context, l10n.tableCleared(table.name));
       }
@@ -123,6 +128,13 @@ class TablesScreen extends ConsumerWidget {
               const SizedBox(height: AppSpacing.lg),
               if (tables.isLoading && list.isEmpty)
                 const Center(child: CircularProgressIndicator())
+              else if (tables.hasError && list.isEmpty)
+                GlassCard(
+                  child: EmptyState(
+                    icon: Icons.cloud_off_outlined,
+                    message: l10n.commonError('${tables.error}'),
+                  ),
+                )
               else if (list.isEmpty)
                 GlassCard(
                   child: EmptyState(

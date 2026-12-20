@@ -29,7 +29,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_busy || !_formKey.currentState!.validate()) return;
     setState(() => _busy = true);
     final l10n = context.l10n;
     try {

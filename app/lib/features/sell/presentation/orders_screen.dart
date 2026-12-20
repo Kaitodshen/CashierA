@@ -10,6 +10,7 @@ import 'package:cashiera/core/design_system/widgets/toasts.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
 import 'package:cashiera/core/pos/pos_services.dart';
 import 'package:cashiera/core/providers.dart';
+import 'package:cashiera/features/printing/print_actions.dart';
 import 'package:cashiera/features/sell/presentation/sell_dialogs.dart';
 import 'package:cashiera/features/sell/presentation/sell_providers.dart';
 import 'package:cashiera_core/cashiera_core.dart';
@@ -19,16 +20,23 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 /// Today's bills on this terminal and the held ones.
-class OrdersScreen extends ConsumerWidget {
+class OrdersScreen extends ConsumerStatefulWidget {
   const new({super.key});
 
-  Future<void> _resume(
-    BuildContext context,
-    WidgetRef ref,
-    LocalOrderRow order,
-  ) async {
+  @override
+  ConsumerState<OrdersScreen> createState() => _OrdersScreenState();
+}
+
+class _OrdersScreenState extends ConsumerState<OrdersScreen> {
+  bool _busy = false;
+
+  Future<void> _resume(LocalOrderRow order) async {
     final l10n = context.l10n;
     final current = ref.read(cartControllerProvider);
+    if (current.orderId != order.id && current.gatewayTenders.isNotEmpty) {
+      AppToast.error(context, l10n.sellClearPaidQris);
+      return;
+    }
     if (!current.isEmpty && current.orderId != order.id) {
       final replace = await showDialog<bool>(
         context: context,
@@ -47,39 +55,49 @@ class OrdersScreen extends ConsumerWidget {
           ],
         ),
       );
-      if (!(replace ?? false)) return;
+      if (!(replace ?? false) || !mounted) return;
+      final latest = ref.read(cartControllerProvider);
+      if (latest.orderId != order.id && latest.gatewayTenders.isNotEmpty) {
+        AppToast.error(context, l10n.sellClearPaidQris);
+        return;
+      }
     }
     ref.read(cartControllerProvider.notifier).resume(order);
-    if (context.mounted) context.go(AppRoutes.sell);
+    if (mounted) context.go(AppRoutes.sell);
   }
 
-  Future<void> _cancel(
-    BuildContext context,
-    WidgetRef ref,
-    LocalOrderRow order,
-  ) async {
+  Future<void> _cancel(LocalOrderRow order) async {
+    if (_busy) return;
     final l10n = context.l10n;
     final ctx = ref.read(saleContextProvider);
     if (ctx == null) return;
-    final reason = await showTextDialog(
-      context,
-      title: l10n.ordersCancelTitle(order.orderNumber),
-      label: l10n.ordersCancelReason,
-      minLength: 3,
-      tooShort: l10n.ordersCancelReasonShort,
-    );
-    if (reason == null || !context.mounted) return;
-    String? approvedBy;
-    if (!ctx.staff.can('pos.void')) {
-      final approver = await showApprovalDialog(
-        context,
-        permission: 'pos.void',
-        reason: l10n.approvalCancelReason(order.orderNumber),
-      );
-      if (approver == null) return;
-      approvedBy = approver.employeeId;
+    final cart = ref.read(cartControllerProvider);
+    if (cart.orderId == order.id && cart.gatewayTenders.isNotEmpty) {
+      AppToast.error(context, l10n.sellClearPaidQris);
+      return;
     }
+    setState(() => _busy = true);
     try {
+      final reason = await showTextDialog(
+        context,
+        title: l10n.ordersCancelTitle(order.orderNumber),
+        label: l10n.ordersCancelReason,
+        minLength: 3,
+        tooShort: l10n.ordersCancelReasonShort,
+      );
+      if (reason == null || !mounted) return;
+      String? approvedBy;
+      if (!ctx.staff.can('pos.void')) {
+        final approver = await showApprovalDialog(
+          context,
+          permission: 'pos.void',
+          reason: l10n.approvalCancelReason(order.orderNumber),
+        );
+        if (approver == null || !mounted) return;
+        approvedBy = approver.employeeId;
+      }
+      final sync = ref.read(syncSchedulerProvider.notifier);
+      final cartController = ref.read(cartControllerProvider.notifier);
       await ref
           .read(orderServiceProvider)
           .cancelHeld(
@@ -88,21 +106,24 @@ class OrdersScreen extends ConsumerWidget {
             reason: reason,
             approvedBy: approvedBy,
           );
-      ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
-      final cart = ref.read(cartControllerProvider);
-      if (cart.orderId == order.id) {
-        ref.read(cartControllerProvider.notifier).clear();
+      sync.syncNow().ignore();
+      if (mounted && ref.read(cartControllerProvider).orderId == order.id) {
+        cartController.clear();
       }
-      if (context.mounted) {
+      if (mounted) {
         AppToast.success(context, l10n.ordersCancelled(order.orderNumber));
       }
     } on PosPermissionException catch (e) {
-      if (context.mounted) AppToast.error(context, l10n.commonError('$e'));
+      if (mounted) AppToast.error(context, posErrorText(l10n, e));
+    } on PosStateException catch (e) {
+      if (mounted) AppToast.error(context, posErrorText(l10n, e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
     final today = ref.watch(todaysOrdersProvider).value ?? const [];
     final held = ref.watch(heldOrdersProvider).value ?? const [];
@@ -133,7 +154,7 @@ class OrdersScreen extends ConsumerWidget {
         GlassTable<LocalOrderRow>(
           rows: rows,
           onRowTap: (o) => o.status == 'held'
-              ? _resume(context, ref, o)
+              ? _resume(o)
               : context.go(AppRoutes.receipt(o.id)),
           columns: [
             GlassColumn(
@@ -181,7 +202,7 @@ class OrdersScreen extends ConsumerWidget {
                     IconButton(
                       key: Key('order-cancel-${o.orderNumber}'),
                       tooltip: l10n.ordersCancel,
-                      onPressed: () => _cancel(context, ref, o),
+                      onPressed: _busy ? null : () => _cancel(o),
                       icon: const Icon(Icons.cancel_outlined),
                     ),
                 ],

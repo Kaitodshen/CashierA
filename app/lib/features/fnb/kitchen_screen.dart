@@ -51,6 +51,8 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
 
   /// `orderId|station` → status set here, until the server catches up.
   final _local = <String, String>{};
+  final _advancing = <String>{};
+  int _refreshGen = 0;
 
   @override
   void initState() {
@@ -78,11 +80,13 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
   }
 
   Future<void> _refresh() async {
+    final gen = ++_refreshGen;
+    final station = _station;
     try {
       final tickets = await ref
           .read(kitchenQueueSourceProvider)
-          .fetch(station: _station);
-      if (!mounted) return;
+          .fetch(station: station);
+      if (!mounted || gen != _refreshGen) return;
       setState(() {
         _tickets = tickets;
         _loading = false;
@@ -96,7 +100,7 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
         });
       });
     } on Object catch (_) {
-      if (mounted) {
+      if (mounted && gen == _refreshGen) {
         setState(() {
           _loading = false;
           _offline = true;
@@ -109,6 +113,8 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
       _local['${t.orderId}|${t.station}'] ?? t.status;
 
   Future<void> _advance(KitchenTicket t) async {
+    final key = '${t.orderId}|${t.station}';
+    if (_advancing.contains(key)) return;
     final l10n = context.l10n;
     final staff = ref.read(sessionControllerProvider).value?.staff;
     final next = switch (_statusOf(t)) {
@@ -118,6 +124,8 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
       _ => null,
     };
     if (staff == null || next == null) return;
+    final sync = ref.read(syncSchedulerProvider.notifier);
+    setState(() => _advancing.add(key));
     try {
       await ref
           .read(fnbServiceProvider)
@@ -127,10 +135,13 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
             status: next,
             staff: staff,
           );
-      setState(() => _local['${t.orderId}|${t.station}'] = next);
-      ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+      sync.syncNow().ignore();
+      if (!mounted) return;
+      setState(() => _local[key] = next);
     } on Exception catch (e) {
       if (mounted) AppToast.error(context, posErrorText(l10n, e));
+    } finally {
+      if (mounted) setState(() => _advancing.remove(key));
     }
   }
 
@@ -230,7 +241,10 @@ class _KitchenScreenState extends ConsumerState<KitchenScreen> {
                           ticket: t,
                           status: _statusOf(t),
                           age: now.difference(t.createdAt),
-                          onAdvance: () => _advance(t),
+                          onAdvance:
+                              _advancing.contains('${t.orderId}|${t.station}')
+                              ? null
+                              : () => _advance(t),
                         ),
                       ),
                   ],
@@ -261,7 +275,7 @@ class _TicketCard extends StatelessWidget {
   final KitchenTicket ticket;
   final String status;
   final Duration age;
-  final VoidCallback onAdvance;
+  final VoidCallback? onAdvance;
 
   @override
   Widget build(BuildContext context) {

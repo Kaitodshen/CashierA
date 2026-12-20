@@ -10,6 +10,7 @@ import 'package:cashiera/core/design_system/widgets/app_background.dart';
 import 'package:cashiera/core/design_system/widgets/data_display.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
 import 'package:cashiera/features/back_office/presentation/admin_shell.dart';
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -122,7 +123,8 @@ void shot(String description, Future<void> Function(WidgetTester t) body) {
   testWidgets(description, (t) async {
     debugDisableShadows = false;
     try {
-      await body(t);
+      // Stable business times allow pixel comparisons across builds.
+      await withClock(Clock.fixed(at), () => body(t));
     } finally {
       debugDisableShadows = true;
     }
@@ -137,7 +139,7 @@ void main() {
       await openTill(t, size);
       await expectLater(
         find.byType(MaterialApp),
-        matchesGoldenFile('out/terminal_register_$name.png'),
+        matchesGoldenFile('out/empty_register_$name.png'),
       );
     });
 
@@ -146,7 +148,7 @@ void main() {
       await go(t, c, AppRoutes.shift);
       await expectLater(
         find.byType(MaterialApp),
-        matchesGoldenFile('out/terminal_overview_$name.png'),
+        matchesGoldenFile('out/empty_overview_$name.png'),
       );
     });
 

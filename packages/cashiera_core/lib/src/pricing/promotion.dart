@@ -337,7 +337,8 @@ class Promotion {
     var day = local.weekday;
     final start = startMinute;
     final end = endMinute;
-    if (start != null && end != null && start != end) {
+    if (start != null && end != null) {
+      if (start == end) return false;
       if (start < end) {
         if (minute < start || minute >= end) return false;
       } else if (minute < end) {
@@ -372,7 +373,25 @@ class Promotion {
 int? parseMinuteOfDay(String? text) {
   if (text == null || text.isEmpty) return null;
   final parts = text.split(':');
-  return int.parse(parts[0]) * 60 + int.parse(parts[1]);
+  if (parts.length < 2 || parts.length > 3) {
+    throw FormatException('Invalid time of day', text);
+  }
+  final hour = int.tryParse(parts[0]);
+  final minute = int.tryParse(parts[1]);
+  final second = parts.length == 3 ? double.tryParse(parts[2]) : 0.0;
+  if (hour == null ||
+      minute == null ||
+      second == null ||
+      second.isNaN ||
+      hour < 0 ||
+      hour > 23 ||
+      minute < 0 ||
+      minute > 59 ||
+      second < 0 ||
+      second >= 60) {
+    throw FormatException('Invalid time of day', text);
+  }
+  return hour * 60 + minute;
 }
 
 /// 840 → `"14:00"`.

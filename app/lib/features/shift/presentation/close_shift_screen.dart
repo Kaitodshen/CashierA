@@ -61,6 +61,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
   });
 
   Future<void> _close(ShiftRow shift, Money expected, Money counted) async {
+    if (_busy) return;
     final l10n = context.l10n;
     final ctx = ref.read(saleContextProvider);
     if (ctx == null) return;
@@ -91,6 +92,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
       ),
     );
     if (!(confirmed ?? false) || !mounted) return;
+    final sync = ref.read(syncSchedulerProvider.notifier);
     setState(() => _busy = true);
     try {
       final z = await ref
@@ -107,7 +109,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
                 ?.deviceCode,
             note: _note.text,
           );
-      ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+      sync.syncNow().ignore();
       if (!mounted) return;
       AppToast.success(context, l10n.closeDone);
       if (await ref.read(printerRepositoryProvider).current() != null &&
@@ -414,7 +416,10 @@ class _DenominationRowState extends State<_DenominationRow> {
               controller: _controller,
               textAlign: TextAlign.center,
               keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(5),
+              ],
               decoration: const InputDecoration(isDense: true, hintText: '0'),
               onChanged: (v) => widget.onChanged(int.tryParse(v) ?? 0),
             ),

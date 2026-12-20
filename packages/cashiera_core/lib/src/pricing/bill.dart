@@ -288,9 +288,11 @@ Bill calculateBill({
   var pointsDiscount = 0;
   if (points != null && points.points > 0 && points.pointValue.rupiah > 0) {
     final value = points.pointValue.rupiah;
-    pointsRedeemed = points.points * value <= left
-        ? points.points
-        : left ~/ value;
+    final maxPoints = left ~/ value;
+    pointsRedeemed = points.points <= maxPoints ? points.points : maxPoints;
+    if (pointsRedeemed < points.minRedeemPoints) {
+      pointsRedeemed = 0;
+    }
     pointsDiscount = pointsRedeemed * value;
     if (pointsDiscount > 0) {
       left -= pointsDiscount;
@@ -316,7 +318,7 @@ Bill calculateBill({
   final net = nets.fold(0, (a, b) => a + b);
 
   // 4. Service charge, 5. tax on the bill.
-  final service = divRoundHalfUp(net * settings.serviceChargeBps, 10000);
+  final service = mulDivRoundHalfUp(net, settings.serviceChargeBps, 10000);
   var taxableNet = 0;
   for (var i = 0; i < states.length; i++) {
     if (states[i].line.isTaxable) taxableNet += nets[i];
@@ -326,8 +328,8 @@ Bill calculateBill({
   final tax = rate == 0
       ? 0
       : settings.taxInclusive
-      ? divRoundHalfUp(taxBase * rate, 10000 + rate)
-      : divRoundHalfUp(taxBase * rate, 10000);
+      ? mulDivRoundHalfUp(taxBase, rate, 10000 + rate)
+      : mulDivRoundHalfUp(taxBase, rate, 10000);
 
   // 6. Rounding of the total.
   final beforeRounding = net + service + (settings.taxInclusive ? 0 : tax);
@@ -382,6 +384,7 @@ int? _promoBps(Promotion p) => switch (p.rules) {
 
 int _round(int amount, PricingSettings s) {
   final unit = s.roundingUnit;
+  if (unit <= 0) return amount;
   return switch (s.roundingMode) {
     RoundingMode.none => amount,
     RoundingMode.nearest => divRoundHalfUp(amount, unit) * unit,

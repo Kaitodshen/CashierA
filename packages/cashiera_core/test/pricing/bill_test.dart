@@ -311,6 +311,53 @@ void main() {
       expect(bill.discounts.last.source, DiscountSource.points);
       expectServerIdentities(bill, inclusive);
     });
+
+    test('points drop to zero when clamping falls below minRedeemPoints', () {
+      final bill = calculateBill(
+        lines: [line('a', 10000)],
+        settings: inclusive,
+        billDiscount: const DiscountSpec.fixed(7000),
+        points: const PointsRedemption(
+          points: 50,
+          pointValue: Money(100),
+          minRedeemPoints: 50,
+        ),
+      );
+      expect(bill.pointsRedeemed, 0);
+      expect(bill.pointsDiscount, Money.zero);
+      expect(bill.net, const Money(3000));
+      expect(
+        bill.discounts.where((d) => d.source == DiscountSource.points),
+        isEmpty,
+      );
+      expectServerIdentities(bill, inclusive);
+    });
+
+    test('huge points count clamps without 64-bit multiplication overflow', () {
+      final bill = calculateBill(
+        lines: [line('a', 10000)],
+        settings: inclusive,
+        points: const PointsRedemption(
+          points: 1000000000000000,
+          pointValue: Money(1000000),
+        ),
+      );
+      expect(bill.pointsRedeemed, 0);
+      expect(bill.pointsDiscount, Money.zero);
+      expectServerIdentities(bill, inclusive);
+    });
+
+    test('Voucher.fromJson rejects unknown discount_type', () {
+      expect(
+        () => Voucher.fromJson({
+          'id': 'vc-bad',
+          'code': 'BAD',
+          'discount_type': 'bogus',
+          'discount_value': 1000,
+        }),
+        throwsFormatException,
+      );
+    });
   });
 
   group('rounding', () {

@@ -46,6 +46,8 @@ class DevicePrinterTransport implements PrinterTransport {
       socket = await Socket.connect(host, port, timeout: connectTimeout);
     } on SocketException catch (e) {
       throw PrinterException('connect_failed', e.message);
+    } on TimeoutException {
+      throw const PrinterException('connect_failed', 'timeout');
     }
     try {
       socket.add(bytes);
@@ -53,8 +55,14 @@ class DevicePrinterTransport implements PrinterTransport {
     } on Object catch (e) {
       throw PrinterException('send_failed', '$e');
     } finally {
-      await socket.close().timeout(connectTimeout, onTimeout: () => socket);
-      socket.destroy();
+      try {
+        await socket.close().timeout(connectTimeout, onTimeout: () => socket);
+      } on Object catch (_) {
+        // Ignore close errors so any PrinterException is not masked and
+        // socket.destroy() always executes.
+      } finally {
+        socket.destroy();
+      }
     }
   }
 
@@ -77,9 +85,17 @@ class DevicePrinterTransport implements PrinterTransport {
     }
     if (!connected) throw const PrinterException('connect_failed');
     try {
-      await plugin.printData(device, bytes, longData: true);
+      await plugin
+          .printData(device, bytes, longData: true)
+          .timeout(connectTimeout * 6);
     } on Object catch (e) {
       throw PrinterException('send_failed', '$e');
+    } finally {
+      try {
+        await plugin.disconnect(device).timeout(connectTimeout);
+      } on Object catch (_) {
+        // Best-effort disconnect so BLE/USB handles are released.
+      }
     }
   }
 
@@ -119,7 +135,11 @@ class DevicePrinterTransport implements PrinterTransport {
       throw PrinterException('unsupported', '$e');
     } finally {
       await sub.cancel();
-      await plugin.stopScan();
+      try {
+        await plugin.stopScan();
+      } on Object catch (_) {
+        // Ignore stopScan failures so original discovery errors propagate.
+      }
     }
     return found.values.toList()..sort((a, b) => a.name.compareTo(b.name));
   }

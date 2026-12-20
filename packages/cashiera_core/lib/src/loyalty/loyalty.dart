@@ -39,7 +39,10 @@ class LoyaltyRules {
 
   /// Null when [points] can be redeemed from [balance] (0 is always fine).
   RedeemProblem? check({required int points, required int balance}) {
-    if (points <= 0) return null;
+    if (points < 0) {
+      throw ArgumentError.value(points, 'points', 'must be zero or more');
+    }
+    if (points == 0) return null;
     if (!enabled) return RedeemProblem.disabled;
     if (points < minRedeemPoints) return RedeemProblem.belowMinimum;
     if (points > balance) return RedeemProblem.notEnough;

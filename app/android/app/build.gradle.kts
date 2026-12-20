@@ -1,3 +1,4 @@
+import org.gradle.api.GradleException
 import java.util.Properties
 
 plugins {
@@ -7,14 +8,26 @@ plugins {
 }
 
 // Release signing: android/key.properties (never committed, see
-// key.properties.example and docs/release/deploy.md). Without it the release
-// build is signed with the debug key so CI and `flutter run --release` work;
-// such a build must not be distributed.
+// key.properties.example and docs/release/deploy.md). Release builds fail
+// fast without it unless -PallowDebugReleaseSigning=true is explicitly passed
+// for local non-distributable testing.
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 val hasReleaseKey = keystorePropertiesFile.exists()
+val allowDebugReleaseSigning =
+    (project.findProperty("allowDebugReleaseSigning") as String?)?.toBoolean() == true
+val isReleaseTask = gradle.startParameter.taskNames.any {
+    it.contains("Release", ignoreCase = true) || it.contains("bundle", ignoreCase = true)
+}
+
 if (hasReleaseKey) {
     keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
+} else if (isReleaseTask && !allowDebugReleaseSigning) {
+    throw GradleException(
+        "Missing android/key.properties for release signing. " +
+            "Copy android/key.properties.example to android/key.properties and configure your upload keystore, " +
+            "or pass -PallowDebugReleaseSigning=true for local non-distributable testing."
+    )
 }
 
 android {
@@ -38,22 +51,40 @@ android {
 
     signingConfigs {
         if (hasReleaseKey) {
+            fun requiredProp(name: String): String {
+                val value = keystoreProperties.getProperty(name)?.trim()
+                if (value.isNullOrEmpty()) {
+                    throw GradleException("Missing required property '$name' in android/key.properties")
+                }
+                return value
+            }
+
+            val resolvedStoreFile = rootProject.file(requiredProp("storeFile"))
+            if (isReleaseTask && !resolvedStoreFile.exists()) {
+                throw GradleException(
+                    "Keystore file '${resolvedStoreFile.path}' configured in android/key.properties does not exist. " +
+                        "Use forward slashes (/) in storeFile on Windows."
+                )
+            }
+
             create("release") {
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
-                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = requiredProp("keyAlias")
+                keyPassword = requiredProp("keyPassword")
+                storeFile = resolvedStoreFile
+                storePassword = requiredProp("storePassword")
             }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = if (hasReleaseKey) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            signingConfig = when {
+                hasReleaseKey -> signingConfigs.getByName("release")
+                allowDebugReleaseSigning -> signingConfigs.getByName("debug")
+                else -> null
             }
+            // Keep R8 shrinking disabled until proguard-rules.pro is configured and
+            // verified against all Flutter plugins.
         }
     }
 }

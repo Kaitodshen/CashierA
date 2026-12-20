@@ -38,4 +38,16 @@ void main() {
     expect(() => allocateLargestRemainder(5, [0, 0]), throwsArgumentError);
     expect(() => allocateLargestRemainder(-1, [1]), throwsArgumentError);
   });
+
+  test('handles 10-digit orders without intermediate integer overflow', () {
+    // amount * weight = 10^20, exceeding both 53-bit JS and 64-bit VM ints.
+    expect(allocateLargestRemainder(10000000000, [10000000000, 20000000000]), [
+      3333333333,
+      6666666667,
+    ]);
+    expect(allocateLargestRemainder(100000000, [50000000, 50000000]), [
+      50000000,
+      50000000,
+    ]);
+  });
 }

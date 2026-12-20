@@ -47,6 +47,7 @@ void main() {
     test('check names the problem', () {
       expect(rules.check(points: 30, balance: 71), isNull);
       expect(rules.check(points: 0, balance: 71), isNull);
+      expect(() => rules.check(points: -1, balance: 71), throwsArgumentError);
       expect(rules.check(points: 10, balance: 71), RedeemProblem.belowMinimum);
       expect(rules.check(points: 80, balance: 71), RedeemProblem.notEnough);
       expect(
@@ -140,6 +141,25 @@ void main() {
       expect(early.current, const Money(80000));
       expect(debts[1].daysLate(DateTime.utc(2026, 11, 20)), 0);
       expect(debts[1].daysLate(DateTime.utc(2026, 12, 3)), 2);
+    });
+
+    test('allocateRepayment compares normalized calendar dates', () {
+      final sameDay = [
+        KasbonDebt(
+          orderId: 'o-b',
+          amount: const Money(10000),
+          paid: Money.zero,
+          dueDate: DateTime.utc(2026, 12, 1, 2),
+        ),
+        KasbonDebt(
+          orderId: 'o-a',
+          amount: const Money(10000),
+          paid: Money.zero,
+          dueDate: DateTime.utc(2026, 12, 1, 23, 59),
+        ),
+      ];
+      final plan = allocateRepayment(sameDay, const Money(10000));
+      expect(plan.parts.single.orderId, 'o-a');
     });
   });
 }

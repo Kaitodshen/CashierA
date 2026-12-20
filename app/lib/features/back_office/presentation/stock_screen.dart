@@ -6,6 +6,7 @@ import 'package:cashiera/core/catalog/stock_service.dart';
 import 'package:cashiera/core/design_system/tokens.dart';
 import 'package:cashiera/core/design_system/widgets/admin.dart';
 import 'package:cashiera/core/design_system/widgets/data_display.dart';
+import 'package:cashiera/core/design_system/widgets/empty_state.dart';
 import 'package:cashiera/core/design_system/widgets/glass.dart';
 import 'package:cashiera/core/design_system/widgets/glass_table.dart';
 import 'package:cashiera/core/design_system/widgets/toasts.dart';
@@ -35,10 +36,25 @@ class _StockScreenState extends ConsumerState<StockScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final stores = ref.watch(backOfficeStoresProvider).value ?? const [];
-    final storeId = _storeId ?? stores.firstOrNull?.id;
-    if (storeId == null) {
+    final storesAsync = ref.watch(backOfficeStoresProvider);
+    final stores = storesAsync.value ?? const [];
+    if (storesAsync.hasError && stores.isEmpty) {
+      return EmptyState(
+        icon: Icons.cloud_off_outlined,
+        message: l10n.commonError('${storesAsync.error}'),
+      );
+    }
+    if (storesAsync.isLoading && stores.isEmpty) {
       return const Center(child: CircularProgressIndicator());
+    }
+    final storeId = stores.any((s) => s.id == _storeId)
+        ? _storeId
+        : stores.firstOrNull?.id;
+    if (storeId == null) {
+      return EmptyState(
+        icon: Icons.store_outlined,
+        message: l10n.adminNoStores,
+      );
     }
     final stock = ref.watch(stockOverviewProvider(storeId));
     final alerts = ref.watch(storeAlertsProvider(storeId)).value ?? const [];
@@ -66,6 +82,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
               SizedBox(
                 width: 240,
                 child: DropdownButtonFormField<String>(
+                  key: ValueKey('stock-store-$storeId'),
                   initialValue: storeId,
                   decoration: InputDecoration(labelText: l10n.stockStore),
                   items: [
@@ -146,6 +163,9 @@ class _AlertsCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final principal = ref.watch(principalProvider).value;
+    final canResolve =
+        principal?.employeeId != null &&
+        (principal?.can('reports.view') ?? false);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: AppColors.warningSoft,
@@ -165,7 +185,7 @@ class _AlertsCard extends ConsumerWidget {
                 '${a.type} · '
                 '${DateFormat.yMMMd().add_Hm().format(a.createdAt)}',
               ),
-              trailing: principal?.employeeId == null
+              trailing: !canResolve
                   ? null
                   : TextButton(
                       onPressed: () async {
@@ -173,7 +193,9 @@ class _AlertsCard extends ConsumerWidget {
                           await ref
                               .read(catalogAdminProvider)
                               .resolveAlert(a.id, principal!.employeeId!);
-                          ref.invalidate(storeAlertsProvider(storeId));
+                          if (context.mounted) {
+                            ref.invalidate(storeAlertsProvider(storeId));
+                          }
                         } on BackendException catch (e) {
                           if (context.mounted) {
                             AppToast.error(
@@ -301,14 +323,20 @@ class _MovementsSheet extends ConsumerWidget {
   Future<void> _adjust(
     BuildContext context,
     WidgetRef ref,
+    StockRow currentRow,
     bool increase,
+    bool allowDecimal,
   ) async {
     final l10n = context.l10n;
     final principal = ref.read(principalProvider).value;
     if (principal?.employeeId == null) return;
     final result = await showDialog<(Qty, StockReason, String?)>(
       context: context,
-      builder: (_) => _AdjustDialog(row: row, increase: increase),
+      builder: (_) => _AdjustDialog(
+        row: currentRow,
+        increase: increase,
+        allowDecimal: allowDecimal,
+      ),
     );
     if (result == null || !context.mounted) return;
     final (qty, reason, note) = result;
@@ -318,18 +346,17 @@ class _MovementsSheet extends ConsumerWidget {
           .adjustStock(
             storeId: storeId,
             employeeId: principal!.employeeId!,
-            variantId: row.variantId,
+            variantId: currentRow.variantId,
             delta: Qty(reason.increases ? qty.milli : -qty.milli),
             reason: reason.code,
             note: note,
           );
+      if (!context.mounted) return;
       ref
         ..invalidate(stockOverviewProvider(storeId))
-        ..invalidate(stockMovementsProvider(storeId, row.variantId))
+        ..invalidate(stockMovementsProvider(storeId, currentRow.variantId))
         ..invalidate(storeAlertsProvider(storeId));
-      if (context.mounted) {
-        AppToast.success(context, l10n.stockSaved(row.displayName));
-      }
+      AppToast.success(context, l10n.stockSaved(currentRow.displayName));
     } on BackendException catch (e) {
       if (context.mounted) AppToast.error(context, l10n.commonError(e.message));
     }
@@ -338,7 +365,23 @@ class _MovementsSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final movements = ref.watch(stockMovementsProvider(storeId, row.variantId));
+    final liveRow =
+        ref
+            .watch(stockOverviewProvider(storeId))
+            .value
+            ?.where((r) => r.variantId == row.variantId)
+            .firstOrNull ??
+        row;
+    final units = ref.watch(adminUnitsProvider).value ?? const [];
+    final allowDecimal =
+        units
+            .where((u) => u.code == liveRow.unitCode)
+            .firstOrNull
+            ?.allowDecimal ??
+        true;
+    final movements = ref.watch(
+      stockMovementsProvider(storeId, liveRow.variantId),
+    );
     final canAdjust =
         ref.watch(principalProvider).value?.can('inventory.adjust') ?? false;
     return DraggableScrollableSheet(
@@ -348,20 +391,28 @@ class _MovementsSheet extends ConsumerWidget {
         controller: controller,
         padding: const EdgeInsets.all(AppSpacing.xl),
         children: [
-          Text(row.displayName, style: Theme.of(context).textTheme.titleLarge),
-          Text('${row.quantity.toPlain()} ${row.unitCode} · ${row.sku}'),
+          Text(
+            liveRow.displayName,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          Text(
+            '${liveRow.quantity.toPlain()} ${liveRow.unitCode} · '
+            '${liveRow.sku}',
+          ),
           if (canAdjust) ...[
             const SizedBox(height: AppSpacing.lg),
             Wrap(
               spacing: AppSpacing.md,
               children: [
                 FilledButton.icon(
-                  onPressed: () => _adjust(context, ref, true),
+                  onPressed: () =>
+                      _adjust(context, ref, liveRow, true, allowDecimal),
                   icon: const Icon(Icons.add_box_outlined),
                   label: Text(l10n.stockIn),
                 ),
                 OutlinedButton.icon(
-                  onPressed: () => _adjust(context, ref, false),
+                  onPressed: () =>
+                      _adjust(context, ref, liveRow, false, allowDecimal),
                   icon: const Icon(Icons.indeterminate_check_box_outlined),
                   label: Text(l10n.stockOut),
                 ),
@@ -412,10 +463,15 @@ class _MovementsSheet extends ConsumerWidget {
 }
 
 class _AdjustDialog extends StatefulWidget {
-  const new({required this.row, required this.increase});
+  const new({
+    required this.row,
+    required this.increase,
+    required this.allowDecimal,
+  });
 
   final StockRow row;
   final bool increase;
+  final bool allowDecimal;
 
   @override
   State<_AdjustDialog> createState() => _AdjustDialogState();
@@ -466,10 +522,14 @@ class _AdjustDialogState extends State<_AdjustDialog> {
                   labelText: l10n.stockQuantity,
                   suffixText: widget.row.unitCode,
                 ),
-                validator: (v) =>
-                    parseQtyInput(v ?? '', allowDecimal: true).qty == null
-                    ? l10n.stockInvalidQty
-                    : null,
+                validator: (v) => switch (parseQtyInput(
+                  v ?? '',
+                  allowDecimal: widget.allowDecimal,
+                ).error) {
+                  QtyInputError.notWhole => l10n.stockWholeOnly,
+                  QtyInputError.invalid => l10n.stockInvalidQty,
+                  null => null,
+                },
               ),
               if (reasons.length > 1) ...[
                 const SizedBox(height: AppSpacing.md),
@@ -500,12 +560,14 @@ class _AdjustDialogState extends State<_AdjustDialog> {
         FilledButton(
           onPressed: () {
             if (!_formKey.currentState!.validate()) return;
+            final parsed = parseQtyInput(
+              _qty.text,
+              allowDecimal: widget.allowDecimal,
+            );
+            if (parsed.qty == null) return;
             final note = _note.text.trim();
-            Navigator.of(context).pop((
-              parseQtyInput(_qty.text, allowDecimal: true).qty!,
-              _reason,
-              note.isEmpty ? null : note,
-            ));
+            Navigator.of(context)
+                .pop((parsed.qty!, _reason, note.isEmpty ? null : note));
           },
           child: Text(l10n.stockSave),
         ),

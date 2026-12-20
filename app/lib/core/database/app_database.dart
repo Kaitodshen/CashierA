@@ -177,8 +177,13 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// Removes the pairing and everything cached for the store (unpair /
-  /// revoked terminal). The outbox is kept: unsent sales must never vanish.
-  Future<void> clearTerminalData() => transaction(() async {
+  /// revoked terminal). The outbox is kept by default so unsent sales never
+  /// vanish; pass [clearOutbox] / [clearCounters] when switching stores or
+  /// devices.
+  Future<void> clearTerminalData({
+    bool clearOutbox = false,
+    bool clearCounters = false,
+  }) => transaction(() async {
     for (final table in <TableInfo<Table, dynamic>>[
       localDevice,
       localStores,
@@ -203,6 +208,8 @@ class AppDatabase extends _$AppDatabase {
       localRefunds,
       localReceivables,
       localReceivablePayments,
+      if (clearOutbox) syncQueue,
+      if (clearCounters) localCounters,
     ]) {
       await delete(table).go();
     }

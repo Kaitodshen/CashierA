@@ -75,7 +75,7 @@ Bump `version:` in `app/pubspec.yaml` for each release. The part after `+` is th
    ```
 
    Keep the file and its passwords in the company password manager. If you lose them, you can't update the Play Store app any more.
-2. Copy `app/android/key.properties.example` to `app/android/key.properties` and fill it in. Without that file, the release is signed with the debug key and must not be shipped.
+2. Copy `app/android/key.properties.example` to `app/android/key.properties` and fill it in. Use forward slashes for the keystore path. Relative paths start in `app/android/`. Release builds require the signing file by default. The Gradle property `-PallowDebugReleaseSigning=true` is reserved for local testing. Never distribute a build signed with the debug key.
 3. Build:
 
    ```bash

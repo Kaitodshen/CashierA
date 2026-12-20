@@ -85,7 +85,10 @@ class _AuditScreenState extends ConsumerState<AuditScreen> {
 
   Future<void> _load() async {
     final generation = _generation;
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final page = await ref
           .read(shiftAuditProvider)
@@ -147,16 +150,11 @@ class _AuditScreenState extends ConsumerState<AuditScreen> {
         ],
       ),
       children: [
-        if (_error != null)
-          adminMessage(
-            icon: Icons.cloud_off_outlined,
-            message: l10n.commonError('$_error'),
-          )
-        else if (_entries.isEmpty && _loading)
+        if (_entries.isEmpty && _loading)
           const Center(child: CircularProgressIndicator())
-        else if (_entries.isEmpty)
+        else if (_entries.isEmpty && _error == null)
           adminMessage(icon: Icons.policy_outlined, message: l10n.auditEmpty)
-        else ...[
+        else if (_entries.isNotEmpty) ...[
           GlassTable<AuditEntry>(
             rows: _entries,
             columns: [
@@ -216,7 +214,7 @@ class _AuditScreenState extends ConsumerState<AuditScreen> {
               ),
             ],
           ),
-          if (_more)
+          if (_more && _error == null)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.md),
               child: Center(
@@ -228,6 +226,23 @@ class _AuditScreenState extends ConsumerState<AuditScreen> {
               ),
             ),
         ],
+        if (_error != null)
+          Column(
+            children: [
+              Text(
+                l10n.commonError('$_error'),
+                style: const TextStyle(color: AppColors.error),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Center(
+                child: SecondaryButton(
+                  key: const Key('audit-retry'),
+                  onPressed: _loading ? null : _load,
+                  label: l10n.commonRetry,
+                ),
+              ),
+            ],
+          ),
       ],
     );
   }

@@ -50,7 +50,7 @@ final class CatalogSyncProvider
   }
 }
 
-String _$catalogSyncHash() => r'498ce99eddd039f581986e1437e75b8a94ebfade';
+String _$catalogSyncHash() => r'a761cc6d7e1fc2a96a93e097dcf0bc2a7433bc62';
 
 /// Keeps the terminal's catalog mirror fresh: at start, every 5 minutes,
 /// when the network comes back, and shortly after stock changes on the

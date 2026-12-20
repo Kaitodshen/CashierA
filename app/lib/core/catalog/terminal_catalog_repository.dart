@@ -19,7 +19,8 @@ SELECT v.id AS variant_id, p.id AS product_id, p.name AS product_name,
        v.cost, fav.sort_order AS favorite_order,
        COALESCE(p.kitchen_station, c.kitchen_station) AS kitchen_station,
        EXISTS (SELECT 1 FROM product_modifier_groups pmg
-               WHERE pmg.product_id = p.id) AS has_modifiers
+               JOIN modifier_groups g ON g.id = pmg.group_id
+               WHERE pmg.product_id = p.id AND g.is_active = 1) AS has_modifiers
 FROM product_variants v
 JOIN products p ON p.id = v.product_id
 JOIN units u ON u.id = p.unit_id
@@ -38,6 +39,7 @@ WHERE v.is_active = 1 AND p.is_active = 1 AND p.product_type <> 'ingredient'
     _db.stockLevels,
     _db.storeFavorites,
     _db.productModifierGroups,
+    _db.modifierGroups,
     _db.categories,
   };
 

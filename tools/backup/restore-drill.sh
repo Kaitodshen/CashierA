@@ -1,28 +1,86 @@
 #!/usr/bin/env bash
-# Restore drill: load a dump into an EMPTY scratch database and compare row
-# counts with what the dump says. Never point RESTORE_DB_URL at production.
+# Restore drill: load a dump into an EMPTY scratch database and print row
+# counts for reconciliation. Never point RESTORE_DB_URL at production.
 #
 #   RESTORE_DB_URL='postgresql://postgres:postgres@localhost:54322/postgres' \
 #   tools/backup/restore-drill.sh backups/cashiera-20261107-020000.dump
 #
-# A fresh `supabase start` (local stack) is a good scratch target: it has the
-# auth schema and roles the dump expects.
+# Start a separate Supabase stack without the repo migrations and seeds.
+# See docs/release/backups.md for target prerequisites.
 set -euo pipefail
+umask 077
 
 dump="${1:?usage: restore-drill.sh <file.dump>}"
-: "${RESTORE_DB_URL:?set RESTORE_DB_URL to a scratch database}"
-case "$RESTORE_DB_URL" in
-  *supabase.co*|*pooler.supabase.com*)
-    echo "refusing: RESTORE_DB_URL looks like a hosted Supabase project" >&2; exit 2;;
-esac
+: "${RESTORE_DB_URL:?set RESTORE_DB_URL to a local scratch database}"
+
+# Strict localhost allowlist: only permit localhost, 127.0.0.1, or ::1.
+local_url='^postgres(ql)?://([^/@?#]+@)?(localhost|127[.]0[.]0[.]1|\[::1\])(:[0-9]+)?/[a-zA-Z0-9_-]+$'
+if [[ ! "$RESTORE_DB_URL" =~ $local_url ]]; then
+  echo "refusing: use a localhost PostgreSQL URI with a database name and no query parameters" >&2
+  exit 2
+fi
+# libpq can otherwise use an inherited address independently of the URL host.
+unset PGHOSTADDR PGSERVICE
 
 if [ -f "$dump.sha256" ]; then
   (cd "$(dirname "$dump")" && sha256sum -c "$(basename "$dump").sha256")
+elif [ "${ALLOW_MISSING_CHECKSUM:-0}" = "1" ]; then
+  echo "warning: skipping missing checksum file $dump.sha256 (ALLOW_MISSING_CHECKSUM=1)" >&2
+else
+  echo "refusing: checksum file $dump.sha256 is missing (set ALLOW_MISSING_CHECKSUM=1 to override)" >&2
+  exit 1
 fi
 
-pg_restore --dbname="$RESTORE_DB_URL" --no-owner --no-privileges --clean --if-exists "$dump"
+# Scrub password from CLI argv so ps / /proc/<pid>/cmdline never exposes it.
+SCRUBBED_DB_URL="$RESTORE_DB_URL"
+if [[ "$RESTORE_DB_URL" =~ ^([a-zA-Z][a-zA-Z0-9+.-]*://)([^/@:]+):([^/@]*)@(.+)$ ]]; then
+  scheme="${BASH_REMATCH[1]}"
+  user="${BASH_REMATCH[2]}"
+  raw_pass="${BASH_REMATCH[3]}"
+  rest="${BASH_REMATCH[4]}"
+  decoded_pass=""
+  s="$raw_pass"
+  while [[ "$s" =~ ^([^%]*)%([0-9a-fA-F]{2})(.*)$ ]]; do
+    decoded_pass+="${BASH_REMATCH[1]}"
+    printf -v ch "\\x${BASH_REMATCH[2]}"
+    printf -v ch '%b' "$ch"
+    decoded_pass+="$ch"
+    s="${BASH_REMATCH[3]}"
+  done
+  decoded_pass+="$s"
+  export PGPASSWORD="$decoded_pass"
+  SCRUBBED_DB_URL="${scheme}${user}@${rest}"
+fi
 
-psql "$RESTORE_DB_URL" -v ON_ERROR_STOP=1 -At <<'SQL'
+# Restore to a fresh local platform database only. Refuse any existing
+# CashierA installation. Keep the platform Auth schema and its dependencies.
+empty="$(psql -XAt -v ON_ERROR_STOP=1 "$SCRUBBED_DB_URL" -c "
+  select to_regnamespace('app') is null
+    and to_regclass('public.orders') is null
+    and not exists (select from auth.users)
+    and not exists (select from auth.identities)")"
+[[ "$empty" == t ]] || { echo "refusing: expected an empty scratch database" >&2; exit 2; }
+
+# Explicit list order is important: auth.identities references auth.users.
+# Bootstrap the app schema in this same transaction. The platform already
+# owns public, auth, extensions and storage. Keep the application grants.
+toc="$(pg_restore --list "$dump")"
+for entry in 'TABLE DATA auth users' 'TABLE DATA auth identities' 'SCHEMA - app' 'FUNCTION app'; do
+  grep -Fq " $entry " <<<"$toc" || { echo "incomplete dump: $entry missing" >&2; exit 1; }
+done
+restore_list="$(mktemp)"
+trap 'rm -f "$restore_list"' EXIT
+{
+  grep -F ' TABLE DATA auth users ' <<<"$toc"
+  grep -F ' TABLE DATA auth identities ' <<<"$toc"
+  grep -F ' SCHEMA - app ' <<<"$toc"
+  grep -E ' ACL - SCHEMA (app|public) ' <<<"$toc" || true
+  pg_restore --list --schema=public --schema=app "$dump"
+} > "$restore_list"
+pg_restore --dbname="$SCRUBBED_DB_URL" --no-owner --single-transaction \
+  --exit-on-error --use-list="$restore_list" "$dump"
+
+psql -X "$SCRUBBED_DB_URL" -v ON_ERROR_STOP=1 -At <<'SQL'
 select 'stores',          count(*) from public.stores
 union all select 'orders',          count(*) from public.orders
 union all select 'payments',        count(*) from public.payments

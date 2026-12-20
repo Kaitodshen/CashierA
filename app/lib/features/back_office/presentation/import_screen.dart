@@ -46,6 +46,8 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       if (mounted) AppToast.error(context, l10n.commonError(e.toString()));
     } on FormatException catch (e) {
       if (mounted) AppToast.error(context, l10n.importFileError(e.message));
+    } on Object catch (e) {
+      if (mounted) AppToast.error(context, l10n.commonError('$e'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -86,6 +88,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       unitCodes: units.map((u) => u.code).toSet(),
       storeCodes: codes.toSet(),
     );
+    if (!mounted) return;
     setState(() {
       _fileName = name;
       _result = result;
@@ -98,11 +101,11 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
     final summary = await ref
         .read(catalogAdminProvider)
         .importCatalog(result.rows);
+    if (!mounted) return;
     ref
       ..invalidate(adminProductsProvider)
       ..invalidate(adminCategoriesProvider)
       ..invalidate(stockOverviewProvider);
-    if (!mounted) return;
     AppToast.success(
       context,
       context.l10n.importDone(

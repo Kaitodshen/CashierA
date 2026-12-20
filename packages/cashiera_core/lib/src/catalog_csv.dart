@@ -184,8 +184,9 @@ List<String> catalogHeader(List<String> storeCodes) => [
 
 /// Decodes CSV text. Handles a UTF-8 BOM, quoted fields (with `""` escapes
 /// and embedded newlines), CRLF, and both `,` and `;` separators (Excel in
-/// Indonesian locale writes `;`). The separator is detected from the header.
-/// Blank lines are skipped.
+/// Indonesian locale writes `;`). The separator is detected from the first
+/// non-blank line. Trailing blank lines are omitted; internal blank rows are
+/// preserved so spreadsheet row numbers stay accurate.
 List<List<String>> decodeCsv(String text) {
   var source = text;
   if (source.startsWith('\uFEFF')) source = source.substring(1);
@@ -203,7 +204,7 @@ List<List<String>> decodeCsv(String text) {
 
   void endRow() {
     endField();
-    if (!(row.length == 1 && row.first.trim().isEmpty)) rows.add(row);
+    rows.add(row);
     row = <String>[];
   }
 
@@ -220,7 +221,7 @@ List<List<String>> decodeCsv(String text) {
       } else {
         field.write(c);
       }
-    } else if (c == '"') {
+    } else if (c == '"' && field.isEmpty) {
       inQuotes = true;
     } else if (c == delimiter) {
       endField();
@@ -232,28 +233,89 @@ List<List<String>> decodeCsv(String text) {
     }
   }
   if (field.isNotEmpty || row.isNotEmpty) endRow();
+  while (rows.isNotEmpty && rows.last.every((c) => c.trim().isEmpty)) {
+    rows.removeLast();
+  }
   return rows;
 }
 
 String _detectDelimiter(String text) {
+  var start = 0;
+  while (start < text.length) {
+    var lineEnd = start;
+    while (lineEnd < text.length &&
+        text[lineEnd] != '\n' &&
+        text[lineEnd] != '\r') {
+      lineEnd++;
+    }
+    if (text.substring(start, lineEnd).trim().isNotEmpty) break;
+    start = lineEnd;
+    if (start < text.length && text[start] == '\r') start++;
+    if (start < text.length && text[start] == '\n') start++;
+  }
+
   var commas = 0;
   var semicolons = 0;
   var inQuotes = false;
-  for (var i = 0; i < text.length; i++) {
+  var atFieldStart = true;
+  for (var i = start; i < text.length; i++) {
     final c = text[i];
-    if (c == '"') inQuotes = !inQuotes;
-    if (inQuotes) continue;
+    if (inQuotes) {
+      if (c == '"') {
+        if (i + 1 < text.length && text[i + 1] == '"') {
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      }
+      continue;
+    }
+    if (c == '"' && atFieldStart) {
+      inQuotes = true;
+      atFieldStart = false;
+      continue;
+    }
     if (c == '\n' || c == '\r') break;
-    if (c == ',') commas++;
-    if (c == ';') semicolons++;
+    if (c == ',') {
+      commas++;
+      atFieldStart = true;
+    } else if (c == ';') {
+      semicolons++;
+      atFieldStart = true;
+    } else {
+      atFieldStart = false;
+    }
   }
   return semicolons > commas ? ';' : ',';
 }
 
+final _safeSignedNumber = RegExp(r'^-?\d+(?:\.\d+)?$');
+
+String _neutralizeFormula(String value) {
+  if (value.isEmpty) return value;
+  final first = value.codeUnitAt(0);
+  final dangerous =
+      first == 0x3D || // '='
+      first == 0x2B || // '+'
+      first == 0x2D || // '-'
+      first == 0x40 || // '@'
+      first == 0x09 || // '\t'
+      first == 0x0D; // '\r'
+  if (!dangerous) return value;
+  if (first == 0x2D && _safeSignedNumber.hasMatch(value)) return value;
+  return "'$value";
+}
+
 /// Encodes rows as CSV (comma separated, quotes only where needed, LF).
+/// Neutralizes spreadsheet formula prefixes (`=`, `+`, `@`, `\t`, `\r`, and
+/// non-numeric `-`) by prefixing `'`.
 String encodeCsv(List<List<String>> rows) {
-  String quote(String v) =>
-      v.contains(RegExp('[",;\r\n]')) ? '"${v.replaceAll('"', '""')}"' : v;
+  if (rows.isEmpty) return '';
+  String quote(String raw) {
+    final v = _neutralizeFormula(raw);
+    return v.contains(RegExp('[",;\r\n]')) ? '"${v.replaceAll('"', '""')}"' : v;
+  }
+
   return '${rows.map((r) => r.map(quote).join(',')).join('\n')}\n';
 }
 
@@ -270,6 +332,7 @@ String encodeCatalogCsv(List<CatalogExportRow> rows, List<String> storeCodes) =>
 
 final _skuPattern = RegExp(r'^[A-Za-z0-9._-]{1,40}$');
 final _barcodePattern = RegExp(r'^[0-9A-Za-z-]{4,32}$');
+final _thousandsCommaPattern = RegExp(r'^[1-9]\d{0,2}(?:,\d{3})+$');
 const _yes = {'yes', 'ya', 'y', 'true', '1'};
 const _no = {'no', 'tidak', 'n', 'false', '0'};
 
@@ -281,18 +344,29 @@ CatalogImport parseCatalogTable(
   required Set<String> unitCodes,
   required Set<String> storeCodes,
 }) {
-  if (table.isEmpty) {
+  final headerIndex = table.indexWhere(
+    (r) => r.any((c) => c.trim().isNotEmpty),
+  );
+  if (headerIndex < 0) {
     return const CatalogImport(
       rows: [],
       issues: [ImportIssue(0, ImportIssueCode.emptyFile)],
     );
   }
 
-  final header = table.first.map((h) => h.trim().toLowerCase()).toList();
+  final rawHeader = table[headerIndex];
+  final headerRowNumber = headerIndex + 1;
+  final header = rawHeader.map((h) => h.trim().toLowerCase()).toList();
   final issues = <ImportIssue>[];
   for (final column in requiredCatalogColumns) {
     if (!header.contains(column)) {
-      issues.add(ImportIssue(1, ImportIssueCode.missingColumn, column: column));
+      issues.add(
+        ImportIssue(
+          headerRowNumber,
+          ImportIssueCode.missingColumn,
+          column: column,
+        ),
+      );
     }
   }
   final stockColumns = <int, String>{};
@@ -303,14 +377,21 @@ CatalogImport parseCatalogTable(
       stockColumns[i] = code;
     } else {
       issues.add(
-        ImportIssue(1, ImportIssueCode.unknownStore, column: table.first[i]),
+        ImportIssue(
+          headerRowNumber,
+          ImportIssueCode.unknownStore,
+          column: rawHeader[i],
+        ),
       );
     }
   }
   if (issues.isNotEmpty) return CatalogImport(rows: const [], issues: issues);
 
-  final data = table.skip(1).toList();
-  if (data.length > maxImportRows) {
+  var nonBlankRows = 0;
+  for (var i = headerIndex + 1; i < table.length; i++) {
+    if (table[i].any((c) => c.trim().isNotEmpty)) nonBlankRows++;
+  }
+  if (nonBlankRows > maxImportRows) {
     return const CatalogImport(
       rows: [],
       issues: [ImportIssue(0, ImportIssueCode.tooManyRows)],
@@ -322,9 +403,10 @@ CatalogImport parseCatalogTable(
   final barcodes = <String>{};
   final products = <String, CatalogImportRow>{};
 
-  for (var index = 0; index < data.length; index++) {
-    final cells = data[index];
-    final rowNumber = index + 2;
+  for (var index = headerIndex + 1; index < table.length; index++) {
+    final cells = table[index];
+    if (cells.every((c) => c.trim().isEmpty)) continue;
+    final rowNumber = index + 1;
     final before = issues.length;
 
     String cell(String column) {
@@ -361,6 +443,10 @@ CatalogImport parseCatalogTable(
 
     Qty? quantity(String column, String raw) {
       if (raw.isEmpty) return null;
+      if (_thousandsCommaPattern.hasMatch(raw)) {
+        issue(ImportIssueCode.quantityFormat, column, raw);
+        return null;
+      }
       final normalized = raw.contains('.') ? raw : raw.replaceAll(',', '.');
       try {
         final q = Qty.parse(normalized);

@@ -156,6 +156,36 @@ void main() {
               .toPromotion();
       expect((p!.rules as MinPurchaseRules).maxDiscount, isNull);
     });
+
+    test('non-positive maxApplications and maxDiscount are rejected', () {
+      expect(
+        (draft()
+              ..type = PromoType.buyXGetY
+              ..maxApplications = 0)
+            .toPromotion()
+            .$2,
+        PromoProblem.quantity,
+      );
+      expect(
+        (draft()
+              ..type = PromoType.bundle
+              ..bundlePrice = 30000
+              ..maxApplications = -1)
+            .toPromotion()
+            .$2,
+        PromoProblem.quantity,
+      );
+      expect(
+        (draft()
+              ..type = PromoType.minPurchase
+              ..minSubtotal = 100000
+              ..discount = const PercentDiscount(1000)
+              ..maxDiscount = 0)
+            .toPromotion()
+            .$2,
+        PromoProblem.price,
+      );
+    });
   });
 
   test('percent text both ways', () {

@@ -142,48 +142,87 @@ Future<String?> showTextDialog(
   bool upperCase = false,
 }) => showDialog<String>(
   context: context,
-  builder: (context) {
-    final controller = TextEditingController(text: initial);
-    final form = GlobalKey<FormState>();
-    void save() {
-      if (form.currentState!.validate()) {
-        Navigator.of(context).pop(controller.text.trim());
-      }
-    }
+  builder: (_) => _TextDialog(
+    title: title,
+    label: label,
+    initial: initial,
+    minLength: minLength,
+    tooShort: tooShort,
+    upperCase: upperCase,
+  ),
+);
 
-    return GlassDialog(
-      title: Text(title),
-      content: SingleChildScrollView(
-        child: Form(
-          key: form,
-          child: TextFormField(
-            key: const Key('text-dialog-field'),
-            controller: controller,
-            autofocus: true,
-            textCapitalization: upperCase
-                ? TextCapitalization.characters
-                : TextCapitalization.sentences,
-            decoration: InputDecoration(labelText: label),
-            validator: (v) =>
-                (v ?? '').trim().length < minLength ? tooShort : null,
-            onFieldSubmitted: (_) => save(),
-          ),
+class _TextDialog extends StatefulWidget {
+  const new({
+    required this.title,
+    required this.label,
+    required this.initial,
+    required this.minLength,
+    required this.upperCase,
+    this.tooShort,
+  });
+
+  final String title;
+  final String label;
+  final String initial;
+  final int minLength;
+  final String? tooShort;
+  final bool upperCase;
+
+  @override
+  State<_TextDialog> createState() => _TextDialogState();
+}
+
+class _TextDialogState extends State<_TextDialog> {
+  final _form = GlobalKey<FormState>();
+  late final _controller = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    if (_form.currentState!.validate()) {
+      Navigator.of(context).pop(_controller.text.trim());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => GlassDialog(
+    title: Text(widget.title),
+    content: SingleChildScrollView(
+      child: Form(
+        key: _form,
+        child: TextFormField(
+          key: const Key('text-dialog-field'),
+          controller: _controller,
+          autofocus: true,
+          textCapitalization: widget.upperCase
+              ? TextCapitalization.characters
+              : TextCapitalization.sentences,
+          decoration: InputDecoration(labelText: widget.label),
+          validator: (v) => (v ?? '').trim().length < widget.minLength
+              ? widget.tooShort
+              : null,
+          onFieldSubmitted: (_) => _save(),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(context.l10n.commonCancel),
-        ),
-        FilledButton(
-          key: const Key('text-dialog-save'),
-          onPressed: save,
-          child: Text(context.l10n.commonSave),
-        ),
-      ],
-    );
-  },
-);
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: Text(context.l10n.commonCancel),
+      ),
+      FilledButton(
+        key: const Key('text-dialog-save'),
+        onPressed: _save,
+        child: Text(context.l10n.commonSave),
+      ),
+    ],
+  );
+}
 
 /// Asks how much of a weighed item (kg, litre).
 Future<Qty?> showQuantityDialog(
@@ -194,43 +233,80 @@ Future<Qty?> showQuantityDialog(
   Qty? current,
 }) => showDialog<Qty>(
   context: context,
-  builder: (context) {
-    final l10n = context.l10n;
-    final controller = TextEditingController(
-      text: current == null ? '' : current.toPlain().replaceAll('.', ','),
-    );
-    final form = GlobalKey<FormState>();
-    void save() {
-      if (!form.currentState!.validate()) return;
-      Navigator.of(context)
-          .pop(parseQtyInput(controller.text, allowDecimal: allowDecimal).qty);
-    }
+  builder: (_) => _QuantityDialog(
+    itemName: itemName,
+    unitCode: unitCode,
+    allowDecimal: allowDecimal,
+    current: current,
+  ),
+);
 
+class _QuantityDialog extends StatefulWidget {
+  const new({
+    required this.itemName,
+    required this.unitCode,
+    required this.allowDecimal,
+    this.current,
+  });
+
+  final String itemName;
+  final String unitCode;
+  final bool allowDecimal;
+  final Qty? current;
+
+  @override
+  State<_QuantityDialog> createState() => _QuantityDialogState();
+}
+
+class _QuantityDialogState extends State<_QuantityDialog> {
+  final _form = GlobalKey<FormState>();
+  late final _controller = TextEditingController(
+    text: widget.current == null
+        ? ''
+        : widget.current!.toPlain().replaceAll('.', ','),
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    if (!_form.currentState!.validate()) return;
+    Navigator.of(context).pop(
+      parseQtyInput(_controller.text, allowDecimal: widget.allowDecimal).qty,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return GlassDialog(
-      title: Text(itemName),
+      title: Text(widget.itemName),
       content: SingleChildScrollView(
         child: Form(
-          key: form,
+          key: _form,
           child: TextFormField(
             key: const Key('quantity-field'),
-            controller: controller,
+            controller: _controller,
             autofocus: true,
             keyboardType: TextInputType.numberWithOptions(
-              decimal: allowDecimal,
+              decimal: widget.allowDecimal,
             ),
             decoration: InputDecoration(
               labelText: l10n.stockQuantity,
-              suffixText: unitCode,
+              suffixText: widget.unitCode,
             ),
             validator: (v) => switch (parseQtyInput(
               v ?? '',
-              allowDecimal: allowDecimal,
+              allowDecimal: widget.allowDecimal,
             ).error) {
               null => null,
               QtyInputError.notWhole => l10n.stockWholeOnly,
               QtyInputError.invalid => l10n.stockInvalidQty,
             },
-            onFieldSubmitted: (_) => save(),
+            onFieldSubmitted: (_) => _save(),
           ),
         ),
       ),
@@ -241,13 +317,13 @@ Future<Qty?> showQuantityDialog(
         ),
         FilledButton(
           key: const Key('quantity-save'),
-          onPressed: save,
+          onPressed: _save,
           child: Text(l10n.commonSave),
         ),
       ],
     );
-  },
-);
+  }
+}
 
 /// A colleague with [permission] approves with their PIN, offline. Returns
 /// who approved, or null.
@@ -276,23 +352,36 @@ class _ApprovalDialogState extends ConsumerState<_ApprovalDialog> {
   bool _busy = false;
 
   Future<void> _check(String pin) async {
-    final approver = _approver!;
-    setState(() => _busy = true);
-    final result = await ref
-        .read(pinVerifierProvider)
-        .verify(approver.employeeId, pin);
-    if (!mounted) return;
+    if (_busy) return;
+    final approver = _approver;
+    if (approver == null) return;
     final l10n = context.l10n;
     setState(() {
-      _busy = false;
-      _error = switch (result) {
-        PinOk() => null,
-        PinMismatch(:final attemptsLeft) => l10n.pinWrong(attemptsLeft),
-        PinLocked() => l10n.approvalLocked,
-        PinNoPin() => l10n.approvalNoPin,
-      };
+      _busy = true;
+      _error = null;
     });
-    if (result is PinOk) Navigator.of(context).pop(result.staff);
+    try {
+      final result = await ref
+          .read(pinVerifierProvider)
+          .verify(approver.employeeId, pin);
+      if (!mounted) return;
+      if (result is PinOk) {
+        Navigator.of(context).pop(result.staff);
+        return;
+      }
+      setState(() {
+        _error = switch (result) {
+          PinOk() => null,
+          PinMismatch(:final attemptsLeft) => l10n.pinWrong(attemptsLeft),
+          PinLocked() => l10n.approvalLocked,
+          PinNoPin() => l10n.approvalNoPin,
+        };
+      });
+    } on Object catch (e) {
+      if (mounted) setState(() => _error = l10n.commonError('$e'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -346,14 +435,16 @@ class _ApprovalDialogState extends ConsumerState<_ApprovalDialog> {
       actions: [
         if (_approver != null)
           TextButton(
-            onPressed: () => setState(() {
-              _approver = null;
-              _error = null;
-            }),
+            onPressed: _busy
+                ? null
+                : () => setState(() {
+                    _approver = null;
+                    _error = null;
+                  }),
             child: Text(l10n.approvalOther),
           ),
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
           child: Text(l10n.commonCancel),
         ),
       ],
@@ -392,9 +483,13 @@ class _ModifierSheetState extends State<_ModifierSheet> {
   void _toggle(ModifierGroupOption g, ModifierOption o) => setState(() {
     final set = _chosen.putIfAbsent(g.id, () => {});
     if (g.maxSelect == 1) {
-      set
-        ..clear()
-        ..add(o.id);
+      if (set.contains(o.id) && g.minSelect == 0) {
+        set.remove(o.id);
+      } else {
+        set
+          ..clear()
+          ..add(o.id);
+      }
     } else if (!set.remove(o.id) && set.length < g.maxSelect) {
       set.add(o.id);
     }
@@ -497,6 +592,7 @@ class _CustomerPicker extends ConsumerStatefulWidget {
 class _CustomerPickerState extends ConsumerState<_CustomerPicker> {
   String _query = '';
   bool _adding = false;
+  bool _busy = false;
   final _name = TextEditingController();
   final _phone = TextEditingController();
   final _form = GlobalKey<FormState>();
@@ -510,11 +606,16 @@ class _CustomerPickerState extends ConsumerState<_CustomerPicker> {
   }
 
   Future<void> _add() async {
-    if (!_form.currentState!.validate()) return;
+    if (_busy || !_form.currentState!.validate()) return;
     final session = ref.read(sessionControllerProvider).value;
     final staff = session?.staff;
     final device = session?.device;
     if (staff == null || device == null) return;
+    final sync = ref.read(syncSchedulerProvider.notifier);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       final customer = await ref
           .read(customerServiceProvider)
@@ -524,9 +625,12 @@ class _CustomerPickerState extends ConsumerState<_CustomerPicker> {
             name: _name.text,
             phone: _phone.text,
           );
+      sync.syncNow().ignore();
       if (mounted) Navigator.of(context).pop(customer);
     } on PosPermissionException {
-      setState(() => _error = context.l10n.customerNoPermission);
+      if (mounted) setState(() => _error = context.l10n.customerNoPermission);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -596,13 +700,15 @@ class _CustomerPickerState extends ConsumerState<_CustomerPicker> {
                         Row(
                           children: [
                             TextButton(
-                              onPressed: () => setState(() => _adding = false),
+                              onPressed: _busy
+                                  ? null
+                                  : () => setState(() => _adding = false),
                               child: Text(l10n.commonCancel),
                             ),
                             const Spacer(),
                             FilledButton(
                               key: const Key('customer-save'),
-                              onPressed: _add,
+                              onPressed: _busy ? null : _add,
                               child: Text(l10n.commonSave),
                             ),
                           ],

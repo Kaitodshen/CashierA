@@ -5,6 +5,7 @@ import 'package:cashiera/core/database/app_database.dart';
 import 'package:cashiera/core/pos/cart.dart';
 import 'package:cashiera/core/pos/pos_config.dart';
 import 'package:cashiera/core/pos/pos_services.dart';
+import 'package:cashiera/core/pos/receipt.dart';
 import 'package:cashiera_core/cashiera_core.dart';
 import 'package:clock/clock.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
@@ -388,4 +389,347 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  test('complete and hold refuse already closed orders', () async {
+    final ctx = await context();
+    final cart = Cart(
+      orderId: 'dup',
+      startedAt: now,
+      lines: [mie(qty: '2')],
+    );
+    final bill = price(cart);
+    final settlement = settle(bill.grandTotal, [cash(10000)]);
+    await withClock(
+      Clock.fixed(now),
+      () => orders.complete(
+        cart: cart,
+        bill: bill,
+        settlement: settlement,
+        ctx: ctx,
+      ),
+    );
+    expect((await db.select(db.stockLevels).getSingle()).quantityMilli, 8000);
+
+    await expectLater(
+      orders.complete(cart: cart, bill: bill, settlement: settlement, ctx: ctx),
+      throwsA(
+        isA<PosStateException>().having((e) => e.code, 'code', 'order_closed'),
+      ),
+    );
+    await expectLater(
+      orders.hold(cart: cart, bill: bill, ctx: ctx),
+      throwsA(
+        isA<PosStateException>().having((e) => e.code, 'code', 'order_closed'),
+      ),
+    );
+    expect(
+      (await db.select(db.stockLevels).getSingle()).quantityMilli,
+      8000,
+      reason: 'stock not deducted twice',
+    );
+    expect(await queued('order'), hasLength(1));
+  });
+
+  test(
+    'complete upserts missing stock_levels row and checks kasbonEnabled',
+    () async {
+      final ctx = await context();
+      final newItem = CartLine(
+        id: 'line-new',
+        variantId: 'v-missing',
+        productId: 'p-new',
+        productName: 'Baru',
+        variantName: 'Default',
+        sku: 'BARU-1',
+        unitCode: 'pcs',
+        allowDecimal: false,
+        unitPrice: const Money(5000),
+        unitCost: const Money(2000),
+        isTaxable: true,
+        trackStock: true,
+        quantity: Qty.parse('2'),
+      );
+      final cart = Cart(
+        orderId: 'missing-stock',
+        startedAt: now,
+        lines: [newItem],
+      );
+      final bill = price(cart);
+      await withClock(
+        Clock.fixed(now),
+        () => orders.complete(
+          cart: cart,
+          bill: bill,
+          settlement: settle(bill.grandTotal, [cash(10000)]),
+          ctx: ctx,
+        ),
+      );
+      final row = await (db.select(
+        db.stockLevels,
+      )..where((s) => s.variantId.equals('v-missing'))).getSingle();
+      expect(row.quantityMilli, -2000);
+
+      const noKasbonConfig = PosConfig(
+        storeId: store,
+        storeCode: 'PST',
+        storeName: 'CashierA Pusat',
+        utcOffsetMinutes: 7 * 60,
+        pricing: PricingSettings(taxRateBps: 1100),
+        taxName: 'PPN',
+        taxEnabled: true,
+        discountApprovalBps: 2000,
+        kasbonEnabled: false,
+        receiptFooter: 'Terima kasih',
+        paperMm: 58,
+        business: BusinessInfo(name: 'CashierA'),
+        paymentOptions: [],
+      );
+      final noKasbonCtx = SaleContext(
+        config: noKasbonConfig,
+        deviceCode: 'T1',
+        staff: cashier,
+        shiftId: ctx.shiftId,
+      );
+      final kasbonCart = Cart(
+        orderId: 'k-disabled',
+        startedAt: now,
+        lines: [mie(qty: '1')],
+        customer: const CartCustomer(id: 'c-1', name: 'Bu Sari'),
+      );
+      final kasbonBill = price(kasbonCart);
+      await expectLater(
+        orders.complete(
+          cart: kasbonCart,
+          bill: kasbonBill,
+          settlement: settle(kasbonBill.grandTotal, [
+            Tender(
+              id: 'pay-k',
+              methodId: 'm-kasbon',
+              kind: TenderKind.kasbon,
+              amount: kasbonBill.grandTotal,
+            ),
+          ]),
+          ctx: noKasbonCtx,
+        ),
+        throwsA(
+          isA<PosStateException>().having(
+            (e) => e.code,
+            'code',
+            'kasbon_disabled',
+          ),
+        ),
+      );
+    },
+  );
+
+  test('cancelHeld refuses a saved QRIS payment after a reload', () async {
+    final ctx = await context();
+    final cart = Cart(
+      orderId: 'h-paid',
+      startedAt: now,
+      lines: [mie()],
+      gatewayTenders: const [
+        Tender(
+          id: 'paid-qr',
+          methodId: 'm-qd',
+          kind: TenderKind.qris,
+          amount: Money(1000),
+          provider: 'midtrans',
+        ),
+      ],
+    );
+    await withClock(
+      Clock.fixed(now),
+      () => orders.hold(cart: cart, bill: price(cart), ctx: ctx),
+    );
+    final held = (await orders.find(cart.orderId))!;
+    await expectLater(
+      orders.cancelHeld(
+        order: held,
+        ctx: ctx,
+        reason: 'cancel',
+        approvedBy: 'e-budi',
+      ),
+      throwsA(
+        isA<PosStateException>().having((e) => e.code, 'code', 'gateway_paid'),
+      ),
+    );
+    expect((await orders.find(cart.orderId))!.status, 'held');
+  });
+
+  test(
+    'cancelHeld validates reason, held status, and printed approval',
+    () async {
+      final ctx = await context();
+      final cart = Cart(orderId: 'h-guard', startedAt: now, lines: [mie()]);
+      await withClock(
+        Clock.fixed(now),
+        () => orders.hold(cart: cart, bill: price(cart), ctx: ctx),
+      );
+      final held = (await orders.find('h-guard'))!;
+      await expectLater(
+        orders.cancelHeld(
+          order: held,
+          ctx: ctx,
+          reason: 'ab',
+          approvedBy: 'e-budi',
+        ),
+        throwsA(
+          isA<PosStateException>().having(
+            (e) => e.code,
+            'code',
+            'reason_required',
+          ),
+        ),
+      );
+
+      // Simulate a legacy printed held bill and a staff with pos.void only.
+      await (db.update(db.localOrders)..where((o) => o.id.equals('h-guard')))
+          .write(LocalOrdersCompanion(printedAt: Value(now)));
+      final voidOnlyCtx = SaleContext(
+        config: config,
+        deviceCode: 'T1',
+        staff: const StaffMember(
+          employeeId: 'e-v',
+          fullName: 'V',
+          roleCode: 'cashier',
+          permissions: {'pos.sell', 'pos.void'},
+          pinHash: null,
+        ),
+        shiftId: ctx.shiftId,
+      );
+      await expectLater(
+        orders.cancelHeld(order: held, ctx: voidOnlyCtx, reason: 'Batal beli'),
+        throwsA(
+          isA<PosStateException>().having(
+            (e) => e.code,
+            'code',
+            'approval_required',
+          ),
+        ),
+      );
+
+      await orders.cancelHeld(
+        order: held,
+        ctx: voidOnlyCtx,
+        reason: 'Batal beli',
+        approvedBy: 'e-budi',
+      );
+      // Cancelling again with stale snapshot fails with not_held.
+      await expectLater(
+        orders.cancelHeld(
+          order: held,
+          ctx: voidOnlyCtx,
+          reason: 'Batal lagi',
+          approvedBy: 'e-budi',
+        ),
+        throwsA(
+          isA<PosStateException>().having((e) => e.code, 'code', 'not_held'),
+        ),
+      );
+    },
+  );
+
+  test(
+    'receiptTotals reconciles subtotal after item discounts with grand total',
+    () {
+      const receipt = ReceiptData(
+        headerLines: ['CashierA'],
+        orderNumber: 'PST-T1-261106-0001',
+        dateText: '06/11/2026 08:30',
+        cashierName: 'Eko',
+        lines: [
+          ReceiptLine(
+            name: 'Mie Goreng',
+            quantityText: '3 x Rp 3.500',
+            amount: Money(10500),
+            discounts: [('Promo', Money(3500))],
+          ),
+          ReceiptLine(
+            name: 'Beras',
+            quantityText: '1 x Rp 78.000',
+            amount: Money(78000),
+          ),
+        ],
+        billDiscounts: [('Diskon tagihan', Money(5000))],
+        gross: Money(88500),
+        serviceCharge: Money.zero,
+        tax: Money.zero,
+        taxBase: Money.zero,
+        taxInclusive: true,
+        taxName: 'PPN',
+        taxRateText: '11%',
+        rounding: Money.zero,
+        grandTotal: Money(80000),
+        payments: [],
+        footer: 'Terima kasih',
+        status: 'completed',
+        itemCount: 4,
+        paperMm: 58,
+      );
+      final labels = ReceiptLabels(
+        cashier: 'Kasir',
+        customer: 'Pelanggan',
+        subtotal: 'Subtotal',
+        service: 'Layanan',
+        taxIncluded: (n, r) => 'Termasuk $n $r',
+        taxAdded: (n, r) => '$n $r',
+        taxBase: 'DPP',
+        rounding: 'Pembulatan',
+        total: 'Total',
+        change: 'Kembali',
+        tendered: 'Tunai',
+        kasbonDue: (d) => 'Jatuh tempo $d',
+        cancelled: 'BATAL',
+        held: 'DITAHAN',
+        voided: 'VOID',
+        copy: 'SALINAN',
+        items: (n) => '$n item',
+        pointsEarned: (p) => 'Poin: $p',
+      );
+      final rows = receiptTotals(receipt, labels);
+      expect(rows[0].$1, 'Subtotal');
+      expect(rows[0].$2, 'Rp 85.000');
+      expect(rows[1].$1, 'Diskon tagihan');
+      expect(rows[1].$2, '-Rp 5.000');
+      expect(rows[2].$1, 'Total');
+      expect(rows[2].$2, 'Rp 80.000');
+    },
+  );
+
+  test(
+    'watch orders filters consistently across local and UTC timestamps',
+    () async {
+      final ctx = await context();
+      final cart = Cart(
+        orderId: 'tz-1',
+        startedAt: now,
+        lines: [mie(qty: '1')],
+      );
+      final bill = price(cart);
+      await withClock(
+        Clock.fixed(now),
+        () => orders.complete(
+          cart: cart,
+          bill: bill,
+          settlement: settle(bill.grandTotal, [cash(3500)]),
+          ctx: ctx,
+        ),
+      );
+      final foundUtc = await orders
+          .watch(
+            statuses: const {'completed'},
+            since: now.subtract(const Duration(minutes: 1)),
+          )
+          .first;
+      final foundLocal = await orders
+          .watch(
+            statuses: const {'completed'},
+            since: now.subtract(const Duration(minutes: 1)).toLocal(),
+          )
+          .first;
+      expect(foundUtc.map((o) => o.id), ['tz-1']);
+      expect(foundLocal.map((o) => o.id), ['tz-1']);
+    },
+  );
 }

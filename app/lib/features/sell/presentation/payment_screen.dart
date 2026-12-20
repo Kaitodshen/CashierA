@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cashiera/app/app_mode.dart';
 import 'package:cashiera/core/design_system/tokens.dart';
 import 'package:cashiera/core/design_system/widgets/buttons.dart';
@@ -72,6 +74,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
   }
 
   void _addTender(PaymentOption method, int amount) {
+    if (_busy || method.gateway != null) return;
     final l10n = context.l10n;
     if (amount <= 0) {
       AppToast.error(context, l10n.payInvalidAmount);
@@ -131,63 +134,76 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
 
   /// Dynamic QRIS: show the QR, and keep the payment on the bill once the
   /// gateway confirms it.
-  Future<void> _gateway(PaymentOption method, int amount) async {
+  Future<void> _gateway(PaymentOption method, int amount, int remaining) async {
+    if (_busy) return;
     final l10n = context.l10n;
     final gateway = ref.read(paymentGatewayProvider);
     final ctx = ref.read(saleContextProvider);
     if (gateway == null || ctx == null) return;
-    if (amount <= 0) {
+    if (amount <= 0 || amount > remaining) {
       AppToast.error(context, l10n.payInvalidAmount);
       return;
     }
     final cart = ref.read(cartControllerProvider);
-    final paid = await showQrisDialog(
-      context,
-      gateway: gateway,
-      storeId: ctx.config.storeId,
-      paymentMethodId: method.id,
-      orderId: cart.orderId,
-      orderNumber: cart.orderNumber,
-      amount: Money(amount),
-    );
-    if (paid == null || !mounted) return;
-    ref
-        .read(cartControllerProvider.notifier)
-        .addGatewayTender(
-          Tender(
-            id: paid.id,
-            methodId: method.id,
-            kind: method.kind,
-            amount: paid.amount,
-            reference: paid.providerRef,
-            provider: method.gateway,
-            providerRef: paid.providerRef,
-          ),
-        );
-    setState(() {
-      _amount.clear();
-      _method = null;
-    });
-    AppToast.success(context, l10n.qrisPaid(paid.amount.format()));
-  }
-
-  Future<void> _finish(Bill bill, Settlement settlement) async {
-    final l10n = context.l10n;
-    final ctx = ref.read(saleContextProvider);
-    if (ctx == null) return;
-    if (!await ensureDiscountApproval(context, ref)) return;
     setState(() => _busy = true);
     try {
+      final paid = await showQrisDialog(
+        context,
+        gateway: gateway,
+        storeId: ctx.config.storeId,
+        paymentMethodId: method.id,
+        orderId: cart.orderId,
+        orderNumber: cart.orderNumber,
+        amount: Money(amount),
+      );
+      if (paid == null || !mounted) return;
+      ref
+          .read(cartControllerProvider.notifier)
+          .addGatewayTender(
+            Tender(
+              id: paid.id,
+              methodId: method.id,
+              kind: method.kind,
+              amount: paid.amount,
+              reference: paid.providerRef,
+              provider: method.gateway,
+              providerRef: paid.providerRef,
+            ),
+          );
+      setState(() {
+        _amount.clear();
+        _method = null;
+      });
+      AppToast.success(context, l10n.qrisPaid(paid.amount.format()));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _finish() async {
+    if (_busy) return;
+    final l10n = context.l10n;
+    if (ref.read(saleContextProvider) == null) return;
+    setState(() => _busy = true);
+    try {
+      if (!await ensureDiscountApproval(context, ref)) return;
+      if (!mounted) return;
+      final ctx = ref.read(saleContextProvider);
+      final bill = ref.read(currentBillProvider(discountLabels(l10n)));
+      final cart = ref.read(cartControllerProvider);
+      if (ctx == null || bill == null || cart.isEmpty) return;
+      final settlement = settle(bill.grandTotal, [
+        ...cart.gatewayTenders,
+        ..._tenders,
+      ]);
+      if (!settlement.isComplete) return;
+      final cartController = ref.read(cartControllerProvider.notifier);
+      final sync = ref.read(syncSchedulerProvider.notifier);
       final order = await ref
           .read(orderServiceProvider)
-          .complete(
-            cart: ref.read(cartControllerProvider),
-            bill: bill,
-            settlement: settlement,
-            ctx: ctx,
-          );
-      ref.read(cartControllerProvider.notifier).clear();
-      ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+          .complete(cart: cart, bill: bill, settlement: settlement, ctx: ctx);
+      cartController.clear();
+      sync.syncNow().ignore();
       if (mounted) context.go(AppRoutes.receipt(order.id, justSold: true));
     } on PosStateException catch (e) {
       if (mounted) AppToast.error(context, posErrorText(l10n, e));
@@ -324,9 +340,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
             key: const Key('pay-finish'),
             expand: true,
             icon: Icons.check_circle_outline,
-            onPressed: settlement.isComplete && !_busy
-                ? () => _finish(bill, settlement)
-                : null,
+            onPressed: settlement.isComplete && !_busy ? _finish : null,
             label: l10n.payFinish,
           ),
         ],
@@ -385,7 +399,14 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                     : l10n.payAmount,
                 prefixText: 'Rp ',
               ),
-              onSubmitted: (v) => _addTender(method, parseRupiah(v) ?? 0),
+              onSubmitted: (v) {
+                final amount = parseRupiah(v) ?? 0;
+                if (method.gateway != null) {
+                  unawaited(_gateway(method, amount, remaining));
+                } else {
+                  _addTender(method, amount);
+                }
+              },
             ),
             if (method.gateway == null &&
                 method.kind != TenderKind.cash &&
@@ -407,7 +428,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                 key: const Key('pay-qris-create'),
                 expand: true,
                 onPressed: () =>
-                    _gateway(method, parseRupiah(_amount.text) ?? 0),
+                    _gateway(method, parseRupiah(_amount.text) ?? 0, remaining),
                 icon: Icons.qr_code_2,
                 label: l10n.payQrisCreate,
               )

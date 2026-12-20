@@ -77,7 +77,7 @@ class _FormState extends ConsumerState<_Form> {
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     final l10n = context.l10n;
-    final s = widget.settings
+    final s = widget.settings.copy()
       ..enabled = _enabled
       ..earnAmount = int.parse(_earn.text)
       ..pointValue = int.parse(_value.text)
@@ -86,8 +86,9 @@ class _FormState extends ConsumerState<_Form> {
     setState(() => _busy = true);
     try {
       await ref.read(customersAdminProvider).saveLoyaltySettings(s);
+      if (!mounted) return;
       ref.invalidate(adminLoyaltySettingsProvider);
-      if (mounted) AppToast.success(context, l10n.commonSaved);
+      AppToast.success(context, l10n.commonSaved);
     } on Exception catch (e) {
       if (mounted) AppToast.error(context, l10n.commonError('$e'));
     } finally {
