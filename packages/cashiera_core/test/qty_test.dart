@@ -22,6 +22,14 @@ void main() {
       expect(() => Qty.parse(''), throwsFormatException);
     });
 
+    test('enforces numeric(14,3) ceiling and prevents integer overflow', () {
+      expect(Qty.parse('99999999999.999').toPayload(), '99999999999.999');
+      expect(Qty.parse('-99999999999.999').toPayload(), '-99999999999.999');
+      expect(() => Qty.parse('100000000000'), throwsFormatException);
+      expect(() => Qty.parse('99999999999999999'), throwsFormatException);
+      expect(() => Qty.parse('99999999999999999999999'), throwsFormatException);
+    });
+
     test('times rounds half up like the database line gross', () {
       expect(Qty.parse('0.250').times(const Money(42000)), const Money(10500));
       expect(Qty.parse('2').times(const Money(4000)), const Money(8000));

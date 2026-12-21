@@ -1996,6 +1996,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get posErrOrderClosed =>
+      'This order has already been completed or cancelled.';
+
+  @override
+  String get posErrNotHeld => 'This order is no longer on hold.';
+
+  @override
+  String get posErrKasbonDisabled => 'Store credit is disabled at this store.';
+
+  @override
   String get posErrShiftClosed => 'The shift is already closed.';
 
   @override
@@ -3205,7 +3215,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get qrisOffline =>
-      'No connection. Dynamic QRIS needs the internet; use cash or the QRIS sticker.';
+      'Connection lost. Retry to check the same QR before requesting another payment.';
+
+  @override
+  String get qrisUnconfirmed =>
+      'Payment status is uncertain. Do not ask the customer to pay again.';
 
   @override
   String get qrisNotConfigured => 'The payment gateway is not set up yet.';

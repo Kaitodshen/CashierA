@@ -112,4 +112,72 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  group('grand total allocation (rounding, exclusive tax, service charge)', () {
+    test('negative rounding allows full refund up to grandTotal', () {
+      const line = RefundableLine(
+        id: 'i-1',
+        net: Money(10040),
+        quantity: Qty.one,
+      );
+      final plan = planRefund(
+        lines: const [line],
+        quantities: const {'i-1': Qty.one},
+        refundable: const Money(10000),
+        orderGrandTotal: const Money(10000),
+      );
+      expect(plan.problem, isNull);
+      expect(plan.total, const Money(10000));
+      expect(plan.items.single.amount, const Money(10000));
+    });
+
+    test('negative rounding with unpaid kasbon still returns exceedsPaid', () {
+      const line = RefundableLine(
+        id: 'i-1',
+        net: Money(10040),
+        quantity: Qty.one,
+      );
+      final plan = planRefund(
+        lines: const [line],
+        quantities: const {'i-1': Qty.one},
+        refundable: const Money(6000),
+        orderGrandTotal: const Money(10000),
+      );
+      expect(plan.problem, RefundProblem.exceedsPaid);
+    });
+
+    test('exclusive tax and service charge are reflected in full refund', () {
+      final allocated = allocateRefundableLineTotals(
+        const Money(116550),
+        const [Money(50000), Money(50000)],
+      );
+      expect(allocated, const [Money(58275), Money(58275)]);
+
+      final lines = [
+        RefundableLine(
+          id: 'i-1',
+          net: const Money(50000),
+          refundableTotal: allocated[0],
+          quantity: Qty.one,
+        ),
+        RefundableLine(
+          id: 'i-2',
+          net: const Money(50000),
+          refundableTotal: allocated[1],
+          quantity: Qty.one,
+        ),
+      ];
+      final plan = planRefund(
+        lines: lines,
+        quantities: const {'i-1': Qty.one, 'i-2': Qty.one},
+        refundable: const Money(116550),
+      );
+      expect(plan.problem, isNull);
+      expect(plan.total, const Money(116550));
+      expect(plan.items.map((i) => i.amount), const [
+        Money(58275),
+        Money(58275),
+      ]);
+    });
+  });
 }

@@ -164,11 +164,34 @@ Future<String> nextDocumentNumber(
       '${next.toString().padLeft(4, '0')}';
 }
 
+/// Adds [deltaMilli] to `stock_levels` for [variantId], creating the row when
+/// it does not exist locally yet (matching Postgres `apply_stock_delta`).
+Future<void> addLocalStock(
+  AppDatabase db,
+  String variantId,
+  int deltaMilli,
+  DateTime now,
+) => db.customUpdate(
+  'INSERT INTO stock_levels (variant_id, quantity_milli, updated_at) '
+  'VALUES (?, ?, ?) '
+  'ON CONFLICT(variant_id) DO UPDATE SET '
+  'quantity_milli = stock_levels.quantity_milli + excluded.quantity_milli, '
+  'updated_at = excluded.updated_at',
+  variables: [
+    Variable.withString(variantId),
+    Variable.withInt(deltaMilli),
+    Variable<DateTime>(now),
+  ],
+  updates: {db.stockLevels},
+);
+
 /// Holds, finishes and cancels bills. Each change writes the local order,
 /// the local stock and the outbox item in one transaction, so a sale is
 /// never half-saved, and receipts work offline at once.
 class OrderService {
   new(this._db, {this._uuid = const Uuid()});
+
+  static const _closedStatuses = {'completed', 'voided', 'cancelled'};
 
   final AppDatabase _db;
   final Uuid _uuid;
@@ -212,13 +235,22 @@ class OrderService {
     if (cart.isEmpty) throw const PosStateException('empty');
     _checkDiscounts(cart, bill, ctx);
     return await _db.transaction(() async {
+      final existing = await find(cart.orderId);
+      if (existing != null && _closedStatuses.contains(existing.status)) {
+        throw const PosStateException('order_closed');
+      }
       await _checkTable(cart);
-      final now = clock.now();
-      final number = cart.orderNumber ?? await _nextNumber(ctx, now);
-      final saved = cart.copyWith(
-        orderNumber: number,
-        version: cart.version + 1,
-      );
+      final now = clock.now().toUtc();
+      final number =
+          existing?.orderNumber ??
+          cart.orderNumber ??
+          await _nextNumber(ctx, now);
+      final version =
+          (existing != null && existing.version > cart.version
+              ? existing.version
+              : cart.version) +
+          1;
+      final saved = cart.copyWith(orderNumber: number, version: version);
       final payload = buildOrderPayload(
         cart: saved,
         bill: bill,
@@ -246,19 +278,10 @@ class OrderService {
     if (cart.isEmpty) throw const PosStateException('empty');
     if (ctx.shiftId == null) throw const PosStateException('shift_required');
     if (!settlement.isComplete) throw const PosStateException('not_paid');
-    if (bill.pointsRedeemed > 0) {
-      final balance = cart.customer == null
-          ? 0
-          : await _pointsBalance(cart.customer!.id);
-      final problem = ctx.config.business.loyalty.check(
-        points: bill.pointsRedeemed,
-        balance: balance,
-      );
-      if (problem != null || cart.customer == null) {
-        throw const PosStateException('points');
-      }
-    }
     if (settlement.kasbonAmount.rupiah > 0) {
+      if (!ctx.config.kasbonEnabled) {
+        throw const PosStateException('kasbon_disabled');
+      }
       if (cart.customer == null) {
         throw const PosStateException('kasbon_requires_customer');
       }
@@ -269,13 +292,34 @@ class OrderService {
     _checkDiscounts(cart, bill, ctx);
 
     return await _db.transaction(() async {
+      final existing = await find(cart.orderId);
+      if (existing != null && _closedStatuses.contains(existing.status)) {
+        throw const PosStateException('order_closed');
+      }
+      if (bill.pointsRedeemed > 0) {
+        final balance = cart.customer == null
+            ? 0
+            : await _pointsBalance(cart.customer!.id);
+        final problem = ctx.config.business.loyalty.check(
+          points: bill.pointsRedeemed,
+          balance: balance,
+        );
+        if (problem != null || cart.customer == null) {
+          throw const PosStateException('points');
+        }
+      }
       await _checkTable(cart);
-      final now = clock.now();
-      final number = cart.orderNumber ?? await _nextNumber(ctx, now);
-      final saved = cart.copyWith(
-        orderNumber: number,
-        version: cart.version + 1,
-      );
+      final now = clock.now().toUtc();
+      final number =
+          existing?.orderNumber ??
+          cart.orderNumber ??
+          await _nextNumber(ctx, now);
+      final version =
+          (existing != null && existing.version > cart.version
+              ? existing.version
+              : cart.version) +
+          1;
+      final saved = cart.copyWith(orderNumber: number, version: version);
       final payload = buildOrderPayload(
         cart: saved,
         bill: bill,
@@ -290,15 +334,7 @@ class OrderService {
         uuid: _uuid,
       );
       for (final line in saved.lines.where((l) => l.trackStock)) {
-        await _db.customUpdate(
-          'UPDATE stock_levels SET quantity_milli = quantity_milli - ? '
-          'WHERE variant_id = ?',
-          variables: [
-            Variable.withInt(line.quantity.milli),
-            Variable.withString(line.variantId),
-          ],
-          updates: {_db.stockLevels},
-        );
+        await addLocalStock(_db, line.variantId, -line.quantity.milli, now);
       }
       final row = await _save(
         saved,
@@ -321,28 +357,45 @@ class OrderService {
     required String reason,
     String? approvedBy,
   }) async {
+    final why = reason.trim();
+    if (why.length < 3) {
+      throw const PosStateException('reason_required');
+    }
     final canVoid = ctx.staff.can('pos.void');
     if (!canVoid && approvedBy == null) {
       throw const PosPermissionException('pos.void');
     }
     return await _db.transaction(() async {
-      final now = clock.now();
-      final payload = (jsonDecode(order.payloadJson) as Map)
+      final current = await find(order.id);
+      if (current == null || current.status != OrderStatus.held.code) {
+        throw const PosStateException('not_held');
+      }
+      final saved = jsonDecode(current.cartJson) as Map;
+      if ((saved['gateway_tenders'] as List?)?.isNotEmpty ?? false) {
+        throw const PosStateException('gateway_paid');
+      }
+      if (current.printedAt != null &&
+          approvedBy == null &&
+          !ctx.staff.can('pos.void_after_print')) {
+        throw const PosStateException('approval_required');
+      }
+      final now = clock.now().toUtc();
+      final payload = (jsonDecode(current.payloadJson) as Map)
           .cast<String, dynamic>();
-      final version = order.version + 1;
+      final version = current.version + 1;
       payload
         ..['status'] = OrderStatus.cancelled.code
         ..['version'] = version
         ..['payments'] = const <Object>[]
         ..['cancel'] = {
           'cancelled_by': canVoid ? ctx.staff.employeeId : approvedBy,
-          'reason': reason.trim(),
-          'approved_by': canVoid ? null : approvedBy,
+          'reason': why,
+          'approved_by': approvedBy,
           'cancelled_at': now.toUtc().toIso8601String(),
         };
       await (_db.update(
         _db.localOrders,
-      )..where((o) => o.id.equals(order.id))).write(
+      )..where((o) => o.id.equals(current.id))).write(
         LocalOrdersCompanion(
           status: Value(OrderStatus.cancelled.code),
           version: Value(version),
@@ -369,82 +422,76 @@ class OrderService {
     required String reason,
     StaffMember? approver,
   }) async {
-    if (order.status != OrderStatus.completed.code) {
-      throw const PosStateException('not_completed');
-    }
     if (ctx.shiftId == null) throw const PosStateException('shift_required');
-    if (reason.trim().length < 3) {
+    final why = reason.trim();
+    if (why.length < 3) {
       throw const PosStateException('reason_required');
-    }
-    final printed = order.printedAt != null;
-    if (printed && approver == null) {
-      throw const PosStateException('approval_required');
-    }
-    if (printed && !approver!.can('pos.void_after_print')) {
-      throw const PosPermissionException('pos.void_after_print');
     }
     final canVoid = ctx.staff.can('pos.void');
     if (!canVoid && !(approver?.can('pos.void') ?? false)) {
       throw const PosPermissionException('pos.void');
     }
     return await _db.transaction(() async {
+      final current = await find(order.id);
+      if (current == null || current.status != OrderStatus.completed.code) {
+        throw const PosStateException('not_completed');
+      }
+      final printed = current.printedAt != null;
+      if (printed && approver == null) {
+        throw const PosStateException('approval_required');
+      }
+      if (printed && !approver!.can('pos.void_after_print')) {
+        throw const PosPermissionException('pos.void_after_print');
+      }
       final refunds = await (_db.select(
         _db.localRefunds,
-      )..where((r) => r.orderId.equals(order.id))).get();
+      )..where((r) => r.orderId.equals(current.id))).get();
       if (refunds.isNotEmpty) {
         throw const PosStateException('void_after_refund');
       }
       final kasbon = await (_db.select(
         _db.localReceivables,
-      )..where((r) => r.orderId.equals(order.id))).getSingleOrNull();
+      )..where((r) => r.orderId.equals(current.id))).getSingleOrNull();
       if (kasbon != null && kasbon.paidAmount > 0) {
         throw const PosStateException('void_with_kasbon_payments');
       }
-      final now = clock.now();
+      final now = clock.now().toUtc();
       await _customerEffects(
-        (jsonDecode(order.payloadJson) as Map).cast<String, dynamic>(),
+        (jsonDecode(current.payloadJson) as Map).cast<String, dynamic>(),
         sign: -1,
         now: now,
       );
       final by = canVoid ? ctx.staff : approver!;
       await (_db.update(
         _db.localOrders,
-      )..where((o) => o.id.equals(order.id))).write(
+      )..where((o) => o.id.equals(current.id))).write(
         LocalOrdersCompanion(
           status: const Value('voided'),
           voidedAt: Value(now),
-          voidReason: Value(reason.trim()),
+          voidReason: Value(why),
           voidedByName: Value(by.fullName),
           voidedShiftId: Value(ctx.shiftId),
           updatedAt: Value(now),
         ),
       );
       final cart = Cart.fromJson(
-        (jsonDecode(order.cartJson) as Map).cast<String, dynamic>(),
+        (jsonDecode(current.cartJson) as Map).cast<String, dynamic>(),
       );
       for (final line in cart.lines.where((l) => l.trackStock)) {
-        await _db.customUpdate(
-          'UPDATE stock_levels SET quantity_milli = quantity_milli + ? '
-          'WHERE variant_id = ?',
-          variables: [
-            Variable.withInt(line.quantity.milli),
-            Variable.withString(line.variantId),
-          ],
-          updates: {_db.stockLevels},
-        );
+        await addLocalStock(_db, line.variantId, line.quantity.milli, now);
       }
       await _db.syncQueueDao.enqueue(
         entity: 'order',
         action: 'void',
         clientUuid: _uuid.v7(),
         payload: {
-          'order_id': order.id,
+          'order_id': current.id,
           'voided_by': by.employeeId,
           'approved_by': approver?.employeeId,
-          'reason': reason.trim(),
+          'reason': why,
           'shift_id': ctx.shiftId,
           'voided_at': now.toUtc().toIso8601String(),
-          'receipt_printed_at': order.printedAt?.toUtc().toIso8601String(),
+          'receipt_printed_at': current.printedAt?.toUtc().toIso8601String(),
         },
       );
     });
@@ -517,8 +564,9 @@ class OrderService {
     final order = await (_db.select(
       _db.localOrders,
     )..where((o) => o.id.equals(orderId))).getSingle();
+    if (order.status != OrderStatus.completed.code) return;
     if (order.printedAt != null) return;
-    final now = clock.now();
+    final now = clock.now().toUtc();
     await (_db.update(_db.localOrders)..where((o) => o.id.equals(orderId)))
         .write(LocalOrdersCompanion(printedAt: Value(now)));
     await _db.syncQueueDao.enqueue(
@@ -576,11 +624,26 @@ class OrderService {
   }) {
     final select = _db.select(_db.localOrders)
       ..where((o) => o.status.isIn(statuses));
-    if (since != null) {
-      select.where((o) => o.updatedAt.isBiggerOrEqualValue(since));
+    final sinceUtc = since?.toUtc();
+    if (sinceUtc != null) {
+      // Drift stores DateTimes as ISO-8601 text; local and UTC strings do not
+      // compare consistently in SQLite, so apply a safe +/-1 day SQL bound and
+      // filter/sort accurately by UTC instant in Dart.
+      select.where(
+        (o) => o.updatedAt.isBiggerOrEqualValue(
+          sinceUtc.subtract(const Duration(days: 1)),
+        ),
+      );
     }
     select.orderBy([(o) => OrderingTerm.desc(o.updatedAt)]);
-    return select.watch();
+    return select.watch().map((rows) {
+      return (sinceUtc == null
+            ? List<LocalOrderRow>.of(rows)
+            : rows
+                  .where((o) => !o.updatedAt.toUtc().isBefore(sinceUtc))
+                  .toList())
+        ..sort((a, b) => b.updatedAt.toUtc().compareTo(a.updatedAt.toUtc()));
+    });
   }
 
   Stream<LocalOrderRow?> watchOne(String id) => (_db.select(

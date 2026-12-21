@@ -1,21 +1,17 @@
 # Release checklist
 
-Phase 9 is done when this list is green. Tick each item for every release, and keep a dated copy with the release notes.
+Use a fresh copy for each release candidate. Record the commit, date, platform and results with the release notes.
 
-✅ = verified for this version on 2026-11-07 on the development PC. ⬜ = needs the production accounts, devices or people, so it can't be ticked from the repository.
+## 1. Phase 10 code and migration checks
 
-## 1. Code is green (CI: `.github/workflows/ci.yml`)
-
-- ✅ `dart format` makes no changes (core and app).
-- ✅ `dart analyze` / `flutter analyze`: no issues.
-- ✅ Core tests: 122 pass.
-- ✅ App tests: 160 pass.
-- ✅ Database: 22 pgTAP files, 434 assertions, all pass on PGlite.
-- ✅ Edge Function logic: 15 Node tests pass (signature, status mapping, create, cancel race, webhook).
-- ✅ `flutter build web --release` succeeds.
-- ⬜ The CI workflow is green on GitHub for the release commit.
-- ⬜ The pgTAP suite also passes on a **staging** Supabase project (PostgreSQL 17): `npx supabase@3.0.0 test db --remote`. Never run it on production.
-- ⬜ The Edge Functions type-check under Deno: `deno check supabase/functions/*/index.ts`. Deno isn't installed on the development PC.
+- [ ] Confirm the release commit passes [CI](../../.github/workflows/ci.yml). Check formatting, analysis, core and app tests, database assertions, Node tests, Deno type checks and the web release build.
+- [ ] Capture phone and tablet screens on both revisions with the same clock and fixtures. Run `flutter test --run-skipped --tags screenshots --update-goldens test/screenshots` in `app/` and compare `test/screenshots/out/`.
+- [ ] Run `tools/backup/test.sh` with PostgreSQL 17. Check the restore drill on an isolated Supabase instance with matching Auth and extensions.
+- [ ] Confirm migration version `20261108002200` is available. Test the migration against existing staging data. Reconcile sale, payment, stock and audit totals.
+- [ ] Run the database suite against a disposable Supabase test instance. Never run the suite in production.
+- [ ] Test two terminals selling and receiving stock while offline. Reconnect them and compare balances, dining tables, orders, loyalty points and receivables with the back office.
+- [ ] Compare partial and full refunds, tax, service charge and cash rounding with store policy and X/Z reports.
+- [ ] Test lost QRIS responses, cancellation while pending, a customer paying during cancellation and restarting after a payment. Reconcile paid charges with orders before asking anyone to pay again.
 
 ## 2. Production project ([deploy.md](deploy.md) §1–2)
 

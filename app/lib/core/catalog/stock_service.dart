@@ -93,6 +93,15 @@ class StockService {
       throw const StockPermissionException('inventory.opname');
     }
     if (counts.isEmpty) throw ArgumentError('count at least one item');
+    for (final entry in counts.entries) {
+      if (entry.value.milli < 0) {
+        throw ArgumentError.value(
+          entry.value.milli,
+          'counts[${entry.key}]',
+          'must not be negative',
+        );
+      }
+    }
     final id = _uuid.v7();
     final now = clock.now();
     return _db.transaction(() async {

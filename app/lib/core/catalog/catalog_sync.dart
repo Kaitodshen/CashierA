@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:cashiera/core/auth/models.dart';
 import 'package:cashiera/core/catalog/catalog_pull_service.dart';
 import 'package:cashiera/core/providers.dart';
 import 'package:cashiera/core/session/session_controller.dart';
+import 'package:cashiera/core/sync/sync_engine.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,6 +39,7 @@ class CatalogSync extends _$CatalogSync {
       sessionControllerProvider.select((s) => s.value?.device?.storeId),
     );
     if (storeId == null || !ref.watch(appEnvProvider).isConfigured) {
+      _service = null;
       return const CatalogSyncState();
     }
     _service = CatalogPullService(
@@ -89,12 +92,21 @@ class CatalogSync extends _$CatalogSync {
     state = CatalogSyncState(lastPulledAt: state.lastPulledAt, running: true);
     try {
       final summary = await service.pull();
-      if (ref.mounted) {
+      if (ref.mounted && identical(_service, service)) {
         state = CatalogSyncState(lastPulledAt: clock.now());
       }
       return summary;
+    } on PostgrestException catch (e) {
+      final code = BackendException.fromMessage(e.message).code;
+      if (revocationErrorCodes.contains(code) && ref.mounted) {
+        unawaited(ref.read(sessionControllerProvider.notifier).handleRevoked());
+      }
+      if (ref.mounted && identical(_service, service)) {
+        state = CatalogSyncState(lastPulledAt: state.lastPulledAt, error: '$e');
+      }
+      return null;
     } on Object catch (e) {
-      if (ref.mounted) {
+      if (ref.mounted && identical(_service, service)) {
         state = CatalogSyncState(lastPulledAt: state.lastPulledAt, error: '$e');
       }
       return null;

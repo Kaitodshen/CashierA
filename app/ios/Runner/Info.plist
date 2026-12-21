@@ -4,6 +4,8 @@
 <dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>CashierA prints receipts on Bluetooth printers.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>CashierA connects to LAN thermal receipt and kitchen printers on your local network.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

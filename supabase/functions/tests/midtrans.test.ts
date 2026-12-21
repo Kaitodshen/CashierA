@@ -33,6 +33,11 @@ test('a notification verifies only with the right key and fields', async () => {
   assert.equal(await verifyNotification(n, 'other-key'), false, 'other key');
   assert.equal(await verifyNotification({ ...n, signature_key: '' }, key), false);
   assert.equal(await verifyNotification(n, ''), false, 'no key configured');
+  assert.equal(await verifyNotification(null, key), false, 'null body');
+  assert.equal(await verifyNotification([], key), false, 'array body');
+  assert.equal(await verifyNotification('text', key), false, 'string body');
+  assert.equal(await verifyNotification({ ...n, signature_key: 12345 }, key), false, 'non-string signature_key');
+  assert.equal(await verifyNotification({ ...n, order_id: 42 }, key), false, 'non-string order_id');
 });
 
 test('statuses map onto the charge states', () => {
@@ -46,11 +51,17 @@ test('statuses map onto the charge states', () => {
   assert.equal(mapStatus('failure'), 'failed');
 });
 
-test('rupiah amounts are whole', () => {
+test('rupiah amounts are positive whole numbers', () => {
   assert.equal(grossToRupiah('10000.00'), 10000);
   assert.equal(grossToRupiah(2500), 2500);
   assert.throws(() => grossToRupiah('10000.50'));
   assert.throws(() => grossToRupiah('abc'));
+  assert.throws(() => grossToRupiah(''));
+  assert.throws(() => grossToRupiah('   '));
+  assert.throws(() => grossToRupiah(0));
+  assert.throws(() => grossToRupiah('0.00'));
+  assert.throws(() => grossToRupiah(-500));
+  assert.throws(() => grossToRupiah('-500.00'));
 });
 
 test('the charge request uses the charge id as order_id', () => {
@@ -58,6 +69,14 @@ test('the charge request uses the charge id as order_id', () => {
   assert.deepEqual(body.transaction_details, { order_id: 'pay-1', gross_amount: 25500 });
   assert.equal(body.payment_type, 'qris');
   assert.deepEqual(body.custom_expiry, { expiry_duration: 15, unit: 'minute' });
+  assert.deepEqual(chargeRequest({ chargeId: 'pay-1', amount: 100, expiryMinutes: 0 }).custom_expiry, {
+    expiry_duration: 15,
+    unit: 'minute',
+  });
+  assert.deepEqual(chargeRequest({ chargeId: 'pay-1', amount: 100, expiryMinutes: Number.NaN }).custom_expiry, {
+    expiry_duration: 15,
+    unit: 'minute',
+  });
   assert.throws(() => chargeRequest({ chargeId: 'x', amount: 0 }));
   assert.throws(() => chargeRequest({ chargeId: 'x', amount: 10.5 }));
 });
@@ -78,5 +97,10 @@ test('a charge response gives the QR, the reference and the expiry in WIB', () =
   });
   assert.throws(() => parseCharge({ status_code: '406', status_message: 'duplicate order id' }), /duplicate/);
   assert.throws(() => parseCharge({ status_code: '201' }), /QR/);
+  assert.throws(() => parseCharge({ status_code: '201', qr_string: '0002...' }), /transaction_id/);
+  assert.throws(() => parseCharge({ status_code: '201', qr_string: '0002...', transaction_id: '   ' }), /transaction_id/);
   assert.equal(parseMidtransTime(undefined), null);
+  assert.equal(parseMidtransTime('2026-11-07T12:15:00Z'), '2026-11-07T12:15:00Z');
+  assert.equal(parseMidtransTime('2026-11-07 12:15:00 +0800'), '2026-11-07T12:15:00+08:00');
+  assert.equal(parseMidtransTime('2026-11-07T12:15:00+09:00'), '2026-11-07T12:15:00+09:00');
 });

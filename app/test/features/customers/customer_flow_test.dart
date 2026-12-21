@@ -191,4 +191,43 @@ void main() {
     await waitForToasts(tester);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('kasbon repayment dialog does not crash without shift on '
+      'cash-only store', (tester) async {
+    final (db, container) = await openTill(tester, const Size(1280, 1200));
+    await _customer(db);
+    await db
+        .into(db.localReceivables)
+        .insert(
+          LocalReceivablesCompanion.insert(
+            orderId: 'o-old',
+            receivableId: const Value('r-1'),
+            customerId: 'c-rudi',
+            amount: 10000,
+            paidAmount: 0,
+            dueDate: DateTime.utc(2026, 10),
+            status: 'open',
+            updatedAt: at,
+          ),
+        );
+    // Close the shift so cash is unavailable and no non-cash methods exist.
+    final shift = await db.select(db.localShifts).getSingle();
+    await (db.update(db.localShifts)..where((s) => s.id.equals(shift.id)))
+        .write(const LocalShiftsCompanion(status: Value('closed')));
+    await tester.pumpAndSettle();
+
+    await go(tester, container, AppRoutes.customer('c-rudi'));
+    await tapKey(tester, 'customer-pay');
+
+    expect(find.byKey(const Key('repay-no-method')), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('repay-submit')))
+          .onPressed,
+      isNull,
+    );
+
+    await waitForToasts(tester);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

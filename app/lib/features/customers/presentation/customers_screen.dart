@@ -40,30 +40,55 @@ Future<(String, String)?> showCustomerForm(
   String phone = '',
 }) => showDialog<(String, String)>(
   context: context,
-  builder: (context) {
-    final l10n = context.l10n;
-    final form = GlobalKey<FormState>();
-    final nameField = TextEditingController(text: name);
-    final phoneField = TextEditingController(text: phone);
-    void save() {
-      if (form.currentState!.validate()) {
-        Navigator.pop(context, (nameField.text.trim(), phoneField.text.trim()));
-      }
-    }
+  builder: (_) => _CustomerFormDialog(name: name, phone: phone),
+);
 
+class _CustomerFormDialog extends StatefulWidget {
+  const new({required this.name, required this.phone});
+
+  final String name;
+  final String phone;
+
+  @override
+  State<_CustomerFormDialog> createState() => _CustomerFormDialogState();
+}
+
+class _CustomerFormDialogState extends State<_CustomerFormDialog> {
+  final _form = GlobalKey<FormState>();
+  late final _nameField = TextEditingController(text: widget.name);
+  late final _phoneField = TextEditingController(text: widget.phone);
+
+  @override
+  void dispose() {
+    _nameField.dispose();
+    _phoneField.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    if (_form.currentState!.validate()) {
+      Navigator.pop(context, (_nameField.text.trim(), _phoneField.text.trim()));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return GlassDialog(
-      title: Text(name.isEmpty ? l10n.sellAddCustomer : l10n.customerEdit),
+      title: Text(
+        widget.name.isEmpty ? l10n.sellAddCustomer : l10n.customerEdit,
+      ),
       content: SingleChildScrollView(
         child: SizedBox(
           width: 360,
           child: Form(
-            key: form,
+            key: _form,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextFormField(
                   key: const Key('customer-name'),
-                  controller: nameField,
+                  controller: _nameField,
                   autofocus: true,
                   textCapitalization: TextCapitalization.words,
                   decoration: InputDecoration(labelText: l10n.customerName),
@@ -72,7 +97,7 @@ Future<(String, String)?> showCustomerForm(
                 ),
                 TextFormField(
                   key: const Key('customer-phone'),
-                  controller: phoneField,
+                  controller: _phoneField,
                   keyboardType: TextInputType.phone,
                   decoration: InputDecoration(labelText: l10n.customerPhone),
                   validator: (v) {
@@ -82,7 +107,7 @@ Future<(String, String)?> showCustomerForm(
                         ? null
                         : l10n.customerPhoneInvalid;
                   },
-                  onFieldSubmitted: (_) => save(),
+                  onFieldSubmitted: (_) => _save(),
                 ),
               ],
             ),
@@ -96,13 +121,13 @@ Future<(String, String)?> showCustomerForm(
         ),
         FilledButton(
           key: const Key('customer-save'),
-          onPressed: save,
+          onPressed: _save,
           child: Text(l10n.commonSave),
         ),
       ],
     );
-  },
-);
+  }
+}
 
 /// The store's customers: search, points and kasbon at a glance.
 class CustomersScreen extends ConsumerStatefulWidget {
@@ -121,6 +146,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     final input = await showCustomerForm(context);
     if (input == null || ctx == null || !mounted) return;
     try {
+      final sync = ref.read(syncSchedulerProvider.notifier);
       final c = await ref
           .read(customerServiceProvider)
           .quickAdd(
@@ -129,7 +155,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
             name: input.$1,
             phone: input.$2,
           );
-      ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+      sync.syncNow().ignore();
       if (mounted) context.go(AppRoutes.customer(c.id));
     } on Exception catch (e) {
       if (mounted) AppToast.error(context, posErrorText(l10n, e));
@@ -340,6 +366,7 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
     );
     if (input == null || ctx == null || !mounted) return;
     try {
+      final sync = ref.read(syncSchedulerProvider.notifier);
       await ref
           .read(customerServiceProvider)
           .update(
@@ -349,7 +376,7 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
             name: input.$1,
             phone: input.$2,
           );
-      ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+      sync.syncNow().ignore();
       if (mounted) AppToast.success(context, l10n.customerSaved);
     } on Exception catch (e) {
       if (mounted) AppToast.error(context, posErrorText(l10n, e));
@@ -376,6 +403,7 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
     final (amount, method, reference) = input;
     setState(() => _busy = true);
     try {
+      final sync = ref.read(syncSchedulerProvider.notifier);
       final result = await ref
           .read(kasbonServiceProvider)
           .repay(
@@ -385,7 +413,7 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
             reference: reference,
             ctx: ctx,
           );
-      ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+      sync.syncNow().ignore();
       if (!mounted) return;
       AppToast.success(
         context,
@@ -413,7 +441,8 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final customer = ref.watch(customerRowProvider(widget.customerId)).value;
+    final customerAsync = ref.watch(customerRowProvider(widget.customerId));
+    final customer = customerAsync.value;
     final kasbon =
         ref.watch(customerKasbonProvider(widget.customerId)).value ?? const [];
     final installments =
@@ -435,7 +464,18 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
     final time = DateFormat('dd/MM HH:mm');
 
     if (customer == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return Scaffold(
+        body: switch (customerAsync) {
+          AsyncError(:final error) => Center(
+            child: Text(l10n.commonError('$error')),
+          ),
+          AsyncData() => EmptyState(
+            icon: Icons.person_off_outlined,
+            message: l10n.customersEmpty,
+          ),
+          _ => const Center(child: CircularProgressIndicator()),
+        },
+      );
     }
     final theme = Theme.of(context);
     final muted = theme.textTheme.bodySmall?.copyWith(
@@ -705,7 +745,7 @@ class _RepayDialog extends StatefulWidget {
 class _RepayDialogState extends State<_RepayDialog> {
   final _amount = TextEditingController();
   final _reference = TextEditingController();
-  late String _method = _types.contains('cash') ? 'cash' : _types.first;
+  late String? _method = _types.contains('cash') ? 'cash' : _types.firstOrNull;
   String? _error;
 
   List<String> get _types => [
@@ -723,6 +763,8 @@ class _RepayDialogState extends State<_RepayDialog> {
   }
 
   void _submit() {
+    final method = _method;
+    if (method == null) return;
     final l10n = context.l10n;
     final amount = parseRupiah(_amount.text) ?? 0;
     final problem = amount <= 0
@@ -736,7 +778,7 @@ class _RepayDialogState extends State<_RepayDialog> {
     }
     Navigator.pop(context, (
       Money(amount),
-      _method,
+      method,
       _reference.text.trim().isEmpty ? null : _reference.text.trim(),
     ));
   }
@@ -744,6 +786,7 @@ class _RepayDialogState extends State<_RepayDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final types = _types;
     return GlassDialog(
       title: Text(l10n.repayTitle(widget.name)),
       content: SingleChildScrollView(
@@ -784,7 +827,13 @@ class _RepayDialogState extends State<_RepayDialog> {
               Wrap(
                 spacing: AppSpacing.sm,
                 children: [
-                  for (final m in _types)
+                  if (types.isEmpty)
+                    Text(
+                      l10n.shiftNoneOpen,
+                      key: const Key('repay-no-method'),
+                      style: const TextStyle(color: AppColors.error),
+                    ),
+                  for (final m in types)
                     ChoiceChip(
                       key: Key('repay-method-$m'),
                       label: Text(refundMethodLabel(l10n, m)),
@@ -793,7 +842,7 @@ class _RepayDialogState extends State<_RepayDialog> {
                     ),
                 ],
               ),
-              if (_method != 'cash')
+              if (_method != null && _method != 'cash')
                 TextField(
                   key: const Key('repay-reference'),
                   controller: _reference,
@@ -810,7 +859,7 @@ class _RepayDialogState extends State<_RepayDialog> {
         ),
         FilledButton(
           key: const Key('repay-submit'),
-          onPressed: _submit,
+          onPressed: _method == null ? null : _submit,
           child: Text(l10n.customerPay),
         ),
       ],

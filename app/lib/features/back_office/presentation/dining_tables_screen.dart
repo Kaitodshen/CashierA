@@ -1,6 +1,7 @@
 import 'package:cashiera/core/design_system/tokens.dart';
 import 'package:cashiera/core/design_system/widgets/admin.dart';
 import 'package:cashiera/core/design_system/widgets/buttons.dart';
+import 'package:cashiera/core/design_system/widgets/empty_state.dart';
 import 'package:cashiera/core/design_system/widgets/glass.dart';
 import 'package:cashiera/core/design_system/widgets/toasts.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
@@ -25,13 +26,25 @@ class _DiningTablesScreenState extends ConsumerState<DiningTablesScreen> {
       context: context,
       builder: (_) => _TableDialog(storeId: storeId, table: table),
     );
-    if (saved ?? false) ref.invalidate(diningTablesProvider(storeId));
+    if ((saved ?? false) && mounted) {
+      ref.invalidate(diningTablesProvider(storeId));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final stores = ref.watch(backOfficeStoresProvider).value ?? const [];
+    final storesAsync = ref.watch(backOfficeStoresProvider);
+    final stores = storesAsync.value ?? const [];
+    if (storesAsync.hasError && stores.isEmpty) {
+      return EmptyState(
+        icon: Icons.cloud_off_outlined,
+        message: l10n.commonError('${storesAsync.error}'),
+      );
+    }
+    if (storesAsync.isLoading && stores.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
     final principal = ref.watch(principalProvider).value;
     final isOwner = principal?.roleCode == 'owner';
     final canEdit = principal?.can('settings.manage') ?? false;
@@ -91,7 +104,9 @@ class _DiningTablesScreenState extends ConsumerState<DiningTablesScreen> {
                         await ref
                             .read(purchasingProvider)
                             .setFnbMode(storeId, on: on);
-                        ref.invalidate(storeFnbModeProvider(storeId));
+                        if (mounted) {
+                          ref.invalidate(storeFnbModeProvider(storeId));
+                        }
                       } on Exception catch (e) {
                         if (context.mounted) {
                           AppToast.error(context, l10n.commonError('$e'));
@@ -101,8 +116,13 @@ class _DiningTablesScreenState extends ConsumerState<DiningTablesScreen> {
             ),
           ),
         const SizedBox(height: AppSpacing.lg),
-        if (tables?.isLoading ?? false)
+        if ((tables?.isLoading ?? false) && list.isEmpty)
           const Center(child: CircularProgressIndicator())
+        else if (tables?.hasError ?? false)
+          adminMessage(
+            icon: Icons.cloud_off_outlined,
+            message: l10n.commonError('${tables!.error}'),
+          )
         else if (list.isEmpty)
           adminMessage(icon: Icons.table_restaurant, message: l10n.tablesEmpty)
         else
@@ -167,6 +187,7 @@ class _TableDialogState extends ConsumerState<_TableDialog> {
   );
   late bool _active = widget.table?['is_active'] as bool? ?? true;
   String? _error;
+  bool _busy = false;
 
   @override
   void dispose() {
@@ -177,12 +198,17 @@ class _TableDialogState extends ConsumerState<_TableDialog> {
   }
 
   Future<void> _save() async {
+    if (_busy) return;
     final l10n = context.l10n;
     final capacity = int.tryParse(_capacity.text) ?? 0;
     if (_name.text.trim().isEmpty || capacity < 1) {
       setState(() => _error = l10n.tableInvalid);
       return;
     }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       await ref
           .read(purchasingProvider)
@@ -196,7 +222,12 @@ class _TableDialogState extends ConsumerState<_TableDialog> {
           );
       if (mounted) Navigator.pop(context, true);
     } on Exception catch (e) {
-      setState(() => _error = l10n.commonError('$e'));
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = l10n.commonError('$e');
+        });
+      }
     }
   }
 
@@ -247,7 +278,7 @@ class _TableDialogState extends ConsumerState<_TableDialog> {
         ),
         FilledButton(
           key: const Key('table-save'),
-          onPressed: _save,
+          onPressed: _busy ? null : _save,
           child: Text(l10n.commonSave),
         ),
       ],

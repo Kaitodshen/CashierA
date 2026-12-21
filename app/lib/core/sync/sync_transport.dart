@@ -45,6 +45,17 @@ class SyncTransientException implements Exception {
   String toString() => 'SyncTransientException: $message';
 }
 
+/// Non-retryable protocol, payload, or permission failure: mark FAILED so it
+/// cannot stall the strict-FIFO outbox forever.
+class SyncPermanentException implements Exception {
+  const new(this.code, this.message);
+  final String code;
+  final String message;
+
+  @override
+  String toString() => 'SyncPermanentException($code): $message';
+}
+
 // The transport only sends; ordering and retries belong to SyncEngine.
 abstract interface class SyncTransport {
   Future<SyncResponse> push(SyncQueueEntry item);

@@ -131,4 +131,86 @@ void main() {
     expect(owner.can('pos.void_after_print'), isTrue);
     expect(owner.initials, 'AP');
   });
+
+  test('concurrent wrong PIN attempts serialize and lock on the 5th', () async {
+    Future<bool> slowWrong(String pin, String hash) async {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      return pin == '482913';
+    }
+
+    final results = await withClock(
+      Clock.fixed(t0),
+      () => Future.wait([
+        for (var i = 0; i < 6; i++)
+          PinVerifier(db, check: slowWrong).verify('eko', '000000'),
+      ]),
+    );
+    expect(results.whereType<PinMismatch>(), hasLength(4));
+    expect(results.whereType<PinLocked>(), hasLength(2));
+  });
+
+  test('savePairing clears sync_queue and local_counters when switching '
+      'stores', () async {
+    StoreSnapshot snapshot(String storeId, String code) => StoreSnapshot(
+      store: LocalStoreRow(
+        id: storeId,
+        code: code,
+        name: 'Store $code',
+        timezone: 'Asia/Jakarta',
+        fnbMode: false,
+      ),
+      settings: LocalStoreSettingsRow(
+        storeId: storeId,
+        taxEnabled: false,
+        taxName: 'PPN',
+        taxRateBps: 0,
+        taxInclusive: true,
+        serviceChargeEnabled: false,
+        serviceChargeBps: 0,
+        serviceChargeTaxable: false,
+        roundingMode: 'none',
+        roundingUnit: 100,
+        discountApprovalBps: 2000,
+        kasbonEnabled: false,
+        receiptFooter: 'Thanks',
+        receiptPaperMm: 58,
+      ),
+    );
+
+    await repo.savePairing(
+      const PairedDevice(
+        deviceId: 'dev-a',
+        deviceCode: 'T1',
+        storeId: 'store-a',
+        name: 'Kasir A',
+      ),
+      snapshot('store-a', 'STA'),
+      [eko],
+    );
+    await db.syncQueueDao.enqueue(
+      entity: 'order',
+      action: 'upsert',
+      clientUuid: 'q-store-a',
+      payload: const {'store_id': 'store-a'},
+    );
+    await db
+        .into(db.localCounters)
+        .insert(
+          LocalCountersCompanion.insert(name: 'order:T1:261105', value: 7),
+        );
+
+    // Re-pairing to a different store clears prior store's queue and counters.
+    await repo.savePairing(
+      const PairedDevice(
+        deviceId: 'dev-b',
+        deviceCode: 'T1',
+        storeId: 'store-b',
+        name: 'Kasir B',
+      ),
+      snapshot('store-b', 'STB'),
+      [eko],
+    );
+    expect(await db.select(db.syncQueue).get(), isEmpty);
+    expect(await db.select(db.localCounters).get(), isEmpty);
+  });
 }

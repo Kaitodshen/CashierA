@@ -39,8 +39,9 @@ class CategoriesScreen extends ConsumerWidget {
             isActive: result.$3,
             sortOrder: category?.sortOrder ?? nextSort,
           );
+      if (!context.mounted) return;
       ref.invalidate(adminCategoriesProvider);
-      if (context.mounted) AppToast.success(context, l10n.commonSaved);
+      AppToast.success(context, l10n.commonSaved);
     } on BackendException catch (e) {
       if (context.mounted) AppToast.error(context, l10n.commonError(e.message));
     }
@@ -96,8 +97,13 @@ class CategoriesScreen extends ConsumerWidget {
                 toolbar,
                 const SizedBox(height: AppSpacing.lg),
                 Expanded(
-                  child: categories.isLoading
+                  child: categories.isLoading && list.isEmpty
                       ? const Center(child: CircularProgressIndicator())
+                      : categories.hasError
+                      ? adminMessage(
+                          icon: Icons.cloud_off_outlined,
+                          message: l10n.commonError('${categories.error}'),
+                        )
                       : list.isEmpty
                       ? Align(
                           alignment: Alignment.topCenter,
@@ -111,13 +117,22 @@ class CategoriesScreen extends ConsumerWidget {
                           buildDefaultDragHandles: canEdit,
                           itemCount: list.length,
                           onReorderItem: (from, to) async {
-                            final ordered = [...list];
-                            final moved = ordered.removeAt(from);
-                            ordered.insert(to, moved);
-                            await ref
-                                .read(catalogAdminProvider)
-                                .reorderCategories(ordered);
-                            ref.invalidate(adminCategoriesProvider);
+                            if (!canEdit) return;
+                            try {
+                              final ordered = [...list];
+                              final moved = ordered.removeAt(from);
+                              ordered.insert(to, moved);
+                              await ref
+                                  .read(catalogAdminProvider)
+                                  .reorderCategories(ordered);
+                              if (context.mounted) {
+                                ref.invalidate(adminCategoriesProvider);
+                              }
+                            } on Object catch (e) {
+                              if (context.mounted) {
+                                AppToast.error(context, l10n.commonError('$e'));
+                              }
+                            }
                           },
                           itemBuilder: (context, i) {
                             final c = list[i];

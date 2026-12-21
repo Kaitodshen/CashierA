@@ -50,11 +50,17 @@ Map<String, ReceiptDocument> kitchenTickets(
 /// Returns true when the bill was held.
 Future<bool> sendToKitchen(BuildContext context, WidgetRef ref) async {
   final l10n = context.l10n;
+  if (ref.read(saleContextProvider) == null) return false;
+  if (!await ensureDiscountApproval(context, ref)) return false;
+  if (!context.mounted) return false;
   final ctx = ref.read(saleContextProvider);
   final bill = ref.read(currentBillProvider(discountLabels(l10n)));
-  if (ctx == null || bill == null) return false;
-  if (!await ensureDiscountApproval(context, ref)) return false;
   final cart = ref.read(cartControllerProvider);
+  if (ctx == null || bill == null || cart.isEmpty) return false;
+  final cartController = ref.read(cartControllerProvider.notifier);
+  final sync = ref.read(syncSchedulerProvider.notifier);
+  final repo = ref.read(printerRepositoryProvider);
+  final printer = ref.read(printerServiceProvider);
   final Cart held;
   try {
     held = await ref
@@ -64,8 +70,8 @@ Future<bool> sendToKitchen(BuildContext context, WidgetRef ref) async {
     if (context.mounted) AppToast.error(context, posErrorText(l10n, e));
     return false;
   }
-  ref.read(cartControllerProvider.notifier).clear();
-  ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+  cartController.clear();
+  sync.syncNow().ignore();
 
   // What was new before this send, numbered now.
   final tickets = kitchenTickets(
@@ -73,8 +79,6 @@ Future<bool> sendToKitchen(BuildContext context, WidgetRef ref) async {
     l10n: l10n,
     timeText: DateFormat('HH:mm').format(ctx.config.localTime(clock.now())),
   );
-  final repo = ref.read(printerRepositoryProvider);
-  final printer = ref.read(printerServiceProvider);
   final missing = <String>[];
   for (final MapEntry(key: station, value: doc) in tickets.entries) {
     final slot = station == 'bar'

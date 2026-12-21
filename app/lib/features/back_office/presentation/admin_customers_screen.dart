@@ -74,14 +74,19 @@ class _CustomerDialogState extends ConsumerState<_CustomerDialog> {
     if (!_form.currentState!.validate()) return;
     final repo = ref.read(customersAdminProvider);
     final isNew = widget.customer == null;
-    final c = (widget.customer ?? AdminCustomer(id: repo.newId(), name: ''))
-      ..name = _name.text
-      ..phone = _phone.text
-      ..email = _email.text
-      ..kasbonLimit = _limit.text.trim().isEmpty
-          ? null
-          : Money(parseRupiah(_limit.text)!)
-      ..isActive = _active;
+    final limitText = _limit.text.trim();
+    final parsedLimit = limitText.isEmpty ? null : parseRupiah(limitText);
+    if (limitText.isNotEmpty && parsedLimit == null) return;
+    final c = AdminCustomer(
+      id: widget.customer?.id ?? repo.newId(),
+      code: widget.customer?.code,
+      name: _name.text,
+      phone: _phone.text,
+      email: _email.text,
+      pointsBalance: widget.customer?.pointsBalance ?? 0,
+      kasbonLimit: parsedLimit == null ? null : Money(parsedLimit),
+      isActive: _active,
+    );
     setState(() => _busy = true);
     try {
       await repo.save(c, isNew: isNew);
@@ -145,7 +150,15 @@ class _CustomerDialogState extends ConsumerState<_CustomerDialog> {
                   key: const Key('admin-customer-limit'),
                   controller: _limit,
                   keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(12),
+                  ],
+                  validator: (v) {
+                    final t = (v ?? '').trim();
+                    if (t.isEmpty) return null;
+                    return parseRupiah(t) == null ? l10n.validationMoney : null;
+                  },
                   decoration: InputDecoration(
                     labelText: l10n.adminCustomerLimit,
                     helperText: l10n.adminCustomerLimitHint,
@@ -219,7 +232,7 @@ class _AdminCustomersScreenState extends ConsumerState<AdminCustomersScreen> {
             PrimaryButton(
               key: const Key('admin-customer-add'),
               onPressed: () async {
-                if (await showAdminCustomerDialog(context, ref)) {
+                if (await showAdminCustomerDialog(context, ref) && mounted) {
                   ref.invalidate(adminCustomersProvider);
                 }
               },
@@ -310,73 +323,21 @@ class AdminCustomerScreen extends ConsumerWidget {
 
   Future<void> _adjust(BuildContext context, WidgetRef ref) async {
     final l10n = context.l10n;
-    final points = TextEditingController();
-    final note = TextEditingController();
-    final form = GlobalKey<FormState>();
-    final ok = await showDialog<bool>(
+    final result = await showDialog<(int, String)>(
       context: context,
-      builder: (context) => GlassDialog(
-        title: Text(l10n.adminAdjustPoints),
-        content: SingleChildScrollView(
-          child: SizedBox(
-            width: 360,
-            child: Form(
-              key: form,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    key: const Key('adjust-points'),
-                    controller: points,
-                    autofocus: true,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      signed: true,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: l10n.adminAdjustPointsField,
-                    ),
-                    validator: (v) => (int.tryParse((v ?? '').trim()) ?? 0) == 0
-                        ? l10n.commonRequired
-                        : null,
-                  ),
-                  TextFormField(
-                    key: const Key('adjust-note'),
-                    controller: note,
-                    decoration: InputDecoration(
-                      labelText: l10n.adminAdjustNote,
-                    ),
-                    validator: (v) =>
-                        (v ?? '').trim().length < 3 ? l10n.reasonShort : null,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.commonCancel),
-          ),
-          FilledButton(
-            key: const Key('adjust-save'),
-            onPressed: () {
-              if (form.currentState!.validate()) Navigator.pop(context, true);
-            },
-            child: Text(l10n.commonSave),
-          ),
-        ],
-      ),
+      builder: (_) => const _AdjustPointsDialog(),
     );
-    if (!(ok ?? false) || !context.mounted) return;
+    if (result == null || !context.mounted) return;
+    final (points, note) = result;
     try {
       final balance = await ref
           .read(customersAdminProvider)
-          .adjustPoints(customerId, int.parse(points.text.trim()), note.text);
-      ref.invalidate(adminCustomerStatementProvider(customerId));
-      if (context.mounted) {
-        AppToast.success(context, l10n.adminAdjustDone(balance));
-      }
+          .adjustPoints(customerId, points, note);
+      if (!context.mounted) return;
+      ref
+        ..invalidate(adminCustomerStatementProvider(customerId))
+        ..invalidate(adminCustomersProvider);
+      AppToast.success(context, l10n.adminAdjustDone(balance));
     } on Exception catch (e) {
       if (context.mounted) AppToast.error(context, l10n.commonError('$e'));
     }
@@ -424,10 +385,11 @@ class AdminCustomerScreen extends ConsumerWidget {
                         tooltip: l10n.customerEdit,
                         onPressed: () async {
                           if (await showAdminCustomerDialog(
-                            context,
-                            ref,
-                            customer: s.customer,
-                          )) {
+                                context,
+                                ref,
+                                customer: s.customer,
+                              ) &&
+                              context.mounted) {
                             ref
                               ..invalidate(
                                 adminCustomerStatementProvider(customerId),
@@ -553,5 +515,84 @@ class AdminCustomerScreen extends ConsumerWidget {
       ),
       _ => const Center(child: CircularProgressIndicator()),
     };
+  }
+}
+
+class _AdjustPointsDialog extends StatefulWidget {
+  const new();
+
+  @override
+  State<_AdjustPointsDialog> createState() => _AdjustPointsDialogState();
+}
+
+class _AdjustPointsDialogState extends State<_AdjustPointsDialog> {
+  final _form = GlobalKey<FormState>();
+  final _points = TextEditingController();
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _points.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return GlassDialog(
+      title: Text(l10n.adminAdjustPoints),
+      content: SingleChildScrollView(
+        child: SizedBox(
+          width: 360,
+          child: Form(
+            key: _form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  key: const Key('adjust-points'),
+                  controller: _points,
+                  autofocus: true,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    signed: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: l10n.adminAdjustPointsField,
+                  ),
+                  validator: (v) => (int.tryParse((v ?? '').trim()) ?? 0) == 0
+                      ? l10n.commonRequired
+                      : null,
+                ),
+                TextFormField(
+                  key: const Key('adjust-note'),
+                  controller: _note,
+                  decoration: InputDecoration(labelText: l10n.adminAdjustNote),
+                  validator: (v) =>
+                      (v ?? '').trim().length < 3 ? l10n.reasonShort : null,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l10n.commonCancel),
+        ),
+        FilledButton(
+          key: const Key('adjust-save'),
+          onPressed: () {
+            if (!_form.currentState!.validate()) return;
+            Navigator.pop(context, (
+              int.parse(_points.text.trim()),
+              _note.text,
+            ));
+          },
+          child: Text(l10n.commonSave),
+        ),
+      ],
+    );
   }
 }

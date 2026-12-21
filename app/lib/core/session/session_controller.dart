@@ -3,6 +3,7 @@ import 'package:cashiera/core/auth/models.dart';
 import 'package:cashiera/core/auth/pairing_code.dart';
 import 'package:cashiera/core/database/app_database.dart';
 import 'package:cashiera/core/providers.dart';
+import 'package:cashiera/core/sync/sync_engine.dart';
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -59,25 +60,59 @@ class SessionController extends _$SessionController {
       platform: defaultTargetPlatform.name,
       appVersion: info.version,
     );
-    final store = await backend.fetchStore(device.storeId);
-    final roster = await backend.fetchRoster();
-    final repo = ref.read(terminalRepositoryProvider);
-    await repo.savePairing(device, store, roster);
-    final terminal = await repo.load();
-    state = AsyncData(
-      SessionState(
-        AppMode.terminalLocked,
-        device: terminal?.device,
-        store: terminal?.store,
-      ),
-    );
-    return device;
+    try {
+      final store = await backend.fetchStore(device.storeId);
+      final roster = await backend.fetchRoster();
+      final repo = ref.read(terminalRepositoryProvider);
+      await repo.savePairing(device, store, roster);
+      final terminal = await repo.load();
+      state = AsyncData(
+        SessionState(
+          AppMode.terminalLocked,
+          device: terminal?.device,
+          store: terminal?.store,
+        ),
+      );
+      return device;
+    } on Object {
+      // `backend.pair()` already bound the anonymous session on the server;
+      // drop it if fetching store/roster or saving locally failed so retrying
+      // with a new pairing code never hits `already_paired`.
+      try {
+        await backend.signOut();
+      } on Object catch (_) {
+        // Best-effort cleanup; rethrow the original pairing error.
+      }
+      rethrow;
+    }
   }
 
   /// Downloads the latest staff list and PIN hashes.
   Future<void> refreshRoster() async {
-    final roster = await ref.read(terminalBackendProvider).fetchRoster();
-    await ref.read(terminalRepositoryProvider).replaceRoster(roster);
+    try {
+      final roster = await ref.read(terminalBackendProvider).fetchRoster();
+      await ref.read(terminalRepositoryProvider).replaceRoster(roster);
+    } on BackendException catch (e) {
+      if (revocationErrorCodes.contains(e.code)) {
+        await handleRevoked();
+      }
+      rethrow;
+    }
+  }
+
+  /// Locks out and unpairs this terminal after the server reports that its
+  /// device session was revoked (`not_a_member`, `device_required`,
+  /// `device_revoked`).
+  Future<void> handleRevoked() async {
+    final current = _current;
+    if (current == null || !isTerminalMode(current.mode)) return;
+    await ref.read(terminalRepositoryProvider).unpair();
+    try {
+      await ref.read(terminalBackendProvider).signOut();
+    } on Object catch (_) {
+      // Local lockout must succeed even if sign-out fails offline.
+    }
+    state = const AsyncData(SessionState(AppMode.signedOut));
   }
 
   void unlock(StaffMember staff) {

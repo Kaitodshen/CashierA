@@ -139,6 +139,7 @@ class VariantDraft {
     this.price = 0,
     this.cost = 0,
     this.isActive = true,
+    this.isNew = false,
   });
 
   factory fromJson(Map<String, dynamic> j) => VariantDraft(
@@ -158,6 +159,7 @@ class VariantDraft {
   int price;
   int cost;
   bool isActive;
+  final bool isNew;
 }
 
 /// Per-store price override and reorder point for one variant.
@@ -196,6 +198,10 @@ class ProductDraft {
     required this.unitId,
     required this.variants,
     this.name = '',
+    this.description,
+    this.productType = 'standard',
+    this.kitchenStation,
+    this.imagePath,
     this.categoryId,
     this.isTaxable = true,
     this.trackStock = true,
@@ -205,6 +211,10 @@ class ProductDraft {
 
   final String id;
   String name;
+  String? description;
+  String productType;
+  String? kitchenStation;
+  String? imagePath;
   String? categoryId;
   String unitId;
   bool isTaxable;
@@ -231,6 +241,10 @@ class ProductDraft {
     return {
       'id': id,
       'name': name.trim(),
+      'description': description,
+      'product_type': productType,
+      'kitchen_station': kitchenStation,
+      'image_path': imagePath,
       'category_id': categoryId,
       'unit_id': unitId,
       'is_taxable': isTaxable,

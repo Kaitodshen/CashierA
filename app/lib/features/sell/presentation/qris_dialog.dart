@@ -107,6 +107,9 @@ class _QrisDialogState extends State<_QrisDialog> {
   StreamSubscription<QrisCharge>? _watch;
   Timer? _tick;
   bool _closed = false;
+  // Retry a lost create response with the same provider order ID. Rotate it
+  // only when a previous QR is known to be terminal.
+  String? _attemptId;
 
   /// Closes once: a paid update and a cancel answer can both arrive.
   void _close([QrisCharge? paid]) {
@@ -132,6 +135,7 @@ class _QrisDialogState extends State<_QrisDialog> {
   }
 
   Future<void> _create() async {
+    if (_busy) return;
     // Stop following the old charge; no need to wait for it.
     final previous = _watch;
     _watch = null;
@@ -139,28 +143,41 @@ class _QrisDialogState extends State<_QrisDialog> {
     // A QR that only expired by our clock may still be payable: cancel it
     // first, and keep it if the customer paid after all.
     final old = _charge;
-    if (old != null && old.state == ChargeState.pending) {
-      try {
-        final result = await widget.gateway.cancel(old.id);
-        if (result.state == ChargeState.paid) {
-          if (mounted) _close(result);
-          return;
-        }
-      } on Object catch (e) {
-        if (mounted) setState(() => _error = e);
-        return;
-      }
-    }
-    if (!mounted) return;
     setState(() {
       _busy = true;
       _error = null;
-      _charge = null;
     });
     try {
+      if (old != null && old.state == ChargeState.pending) {
+        try {
+          final result = await widget.gateway.cancel(old.id);
+          if (!result.state.isFinal) {
+            throw const GatewayException('cancel_failed');
+          }
+          if (result.state == ChargeState.paid) {
+            if (mounted) _close(result);
+            return;
+          }
+        } on Object catch (e) {
+          if (mounted) {
+            setState(() => _error = e);
+            _watch = widget.gateway
+                .watch(old.id)
+                .listen(_onUpdate, onError: _onWatchError);
+          }
+          return;
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _error = null;
+        _charge = null;
+      });
+      if (old != null) _attemptId = null;
+      final id = _attemptId ??= _uuid.v7();
       final charge = await widget.gateway.createQris(
         QrisRequest(
-          chargeId: _uuid.v7(),
+          chargeId: id,
           storeId: widget.storeId,
           paymentMethodId: widget.paymentMethodId,
           orderId: widget.orderId,
@@ -169,8 +186,15 @@ class _QrisDialogState extends State<_QrisDialog> {
         ),
       );
       if (!mounted) return;
+      if (charge.state == ChargeState.paid) {
+        _close(charge);
+        return;
+      }
       setState(() => _charge = charge);
-      _watch = widget.gateway.watch(charge.id).listen(_onUpdate);
+      if (charge.state.isFinal) return;
+      _watch = widget.gateway
+          .watch(charge.id)
+          .listen(_onUpdate, onError: _onWatchError);
     } on Object catch (e) {
       if (mounted) setState(() => _error = e);
     } finally {
@@ -179,20 +203,31 @@ class _QrisDialogState extends State<_QrisDialog> {
   }
 
   void _onUpdate(QrisCharge c) {
-    if (!mounted) return;
+    if (!mounted || _closed || c.id != _attemptId) return;
     setState(() => _charge = c);
     if (c.state == ChargeState.paid) _close(c);
   }
 
+  void _onWatchError(Object e, StackTrace _) {
+    if (mounted) setState(() => _error = e);
+  }
+
   Future<void> _cancel() async {
+    if (_busy) return;
     final charge = _charge;
     if (charge == null || charge.state != ChargeState.pending) {
       _close();
       return;
     }
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       final result = await widget.gateway.cancel(charge.id);
+      if (!result.state.isFinal) {
+        throw const GatewayException('cancel_failed');
+      }
       if (!mounted) return;
       if (result.state == ChargeState.paid) {
         _close(result);
@@ -247,7 +282,7 @@ class _QrisDialogState extends State<_QrisDialog> {
           if (mm != null) Text(l10n.qrisExpiresIn('$mm:$ss')),
           if (_error != null)
             Text(
-              chargeErrorText(l10n, _error!),
+              l10n.qrisUnconfirmed,
               style: const TextStyle(color: AppColors.error),
             ),
           const SizedBox(height: AppSpacing.sm),
@@ -259,44 +294,63 @@ class _QrisDialogState extends State<_QrisDialog> {
         ],
       );
     } else {
-      body = Text(
-        switch (state) {
-          ChargeState.expired => l10n.qrisExpired,
-          ChargeState.cancelled => l10n.qrisCancelled,
-          _ => l10n.qrisFailed,
-        },
-        key: const Key('qris-final'),
-        style: theme.textTheme.titleMedium?.copyWith(color: AppColors.warning),
+      body = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            switch (state) {
+              ChargeState.expired => l10n.qrisExpired,
+              ChargeState.cancelled => l10n.qrisCancelled,
+              _ => l10n.qrisFailed,
+            },
+            key: const Key('qris-final'),
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: AppColors.warning,
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              l10n.qrisUnconfirmed,
+              key: const Key('qris-error'),
+              style: const TextStyle(color: AppColors.error),
+            ),
+          ],
+        ],
       );
     }
 
     final pending = state == ChargeState.pending;
-    return GlassDialog(
-      title: Text(l10n.qrisTitle(widget.amount.format())),
-      content: SizedBox(
-        width: 320,
-        child: SingleChildScrollView(child: Center(child: body)),
+    final serverPending = charge?.state == ChargeState.pending;
+    return PopScope(
+      canPop: false,
+      child: GlassDialog(
+        title: Text(l10n.qrisTitle(widget.amount.format())),
+        content: SizedBox(
+          width: 320,
+          child: SingleChildScrollView(child: Center(child: body)),
+        ),
+        actions: [
+          if (!pending && (charge != null || _error != null))
+            TextButton(
+              key: const Key('qris-new'),
+              onPressed: _busy ? null : _create,
+              child: Text(charge == null ? l10n.commonRetry : l10n.qrisNewQr),
+            ),
+          if (pending)
+            TextButton(
+              key: const Key('qris-cancel'),
+              onPressed: _busy ? null : _cancel,
+              child: Text(l10n.qrisCancel),
+            )
+          else
+            PrimaryButton(
+              key: const Key('qris-close'),
+              onPressed: _busy ? null : (serverPending ? _cancel : _close),
+              label: l10n.commonClose,
+            ),
+        ],
       ),
-      actions: [
-        if (!pending && (charge != null || _error != null))
-          TextButton(
-            key: const Key('qris-new'),
-            onPressed: _busy ? null : _create,
-            child: Text(l10n.qrisNewQr),
-          ),
-        if (pending)
-          TextButton(
-            key: const Key('qris-cancel'),
-            onPressed: _busy ? null : _cancel,
-            child: Text(l10n.qrisCancel),
-          )
-        else
-          PrimaryButton(
-            key: const Key('qris-close'),
-            onPressed: _close,
-            label: l10n.commonClose,
-          ),
-      ],
     );
   }
 }

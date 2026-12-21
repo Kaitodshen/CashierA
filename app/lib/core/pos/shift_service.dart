@@ -48,6 +48,13 @@ class ShiftService {
     if (!staff.can('shift.manage')) {
       throw const PosPermissionException('shift.manage');
     }
+    if (openingCash.isNegative) {
+      throw ArgumentError.value(
+        openingCash,
+        'openingCash',
+        'must not be negative',
+      );
+    }
     return await _db.transaction(() async {
       final existing = await openShift(storeId);
       if (existing != null) return existing;

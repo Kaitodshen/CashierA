@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Integration test in a disposable, password-protected PostgreSQL cluster.
+# Run as a non-root user with PostgreSQL 17 server and client tools on PATH.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/../.."
+scratch="$(mktemp -d)"
+export PGDATA="$scratch/data" PGHOST=127.0.0.1 PGUSER=postgres
+export PGPORT=$((30000 + RANDOM % 20000))
+unset PGHOSTADDR PGSERVICE PGOPTIONS PGDATABASE PGPASSFILE
+cleanup() {
+  if [[ -f "$PGDATA/postmaster.pid" ]]; then
+    pg_ctl -D "$PGDATA" stop -m fast -w || return
+  fi
+  rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+openssl rand -hex 24 > "$scratch/password"
+PGPASSWORD="$(cat "$scratch/password")"
+export PGPASSWORD
+initdb -U "$PGUSER" --auth=scram-sha-256 --pwfile="$scratch/password" \
+  --encoding=UTF8 --locale=C > "$scratch/init.log"
+pg_ctl -D "$PGDATA" -l "$scratch/postgres.log" \
+  -o "-p $PGPORT -h 127.0.0.1 -k $scratch -c wal_level=logical" start -w
+createdb original
+createdb restored
+sql() { psql -XqAt -v ON_ERROR_STOP=1 "$@"; }
+
+sql -d original -f tools/db-test/supabase-shim.sql
+# Roles are global to this cluster.
+sed '/^create role /d' tools/db-test/supabase-shim.sql | sql -d restored
+for file in supabase/migrations/*.sql supabase/seed.sql; do
+  sql -d original -1 -f "$file"
+done
+# Keep the POS fixture's orders and payments for the duration of this test.
+{
+  echo 'set search_path to public, extensions;'
+  cat tools/db-test/pgtap-shim.sql
+  sed '/^create extension if not exists pgtap/d' supabase/tests/database/000_setup_helpers.test.sql
+  sed '/^create extension if not exists pgtap/d; /^rollback;$/c commit;' supabase/tests/database/130_pos.test.sql
+  echo 'create table auth.excluded_test(id int);'
+} | sql -d original > "$scratch/fixture.tap"
+if grep '^not ok ' "$scratch/fixture.tap"; then exit 1; fi
+[[ "$(sql -d original -c 'select count(*) from public.payments')" -gt 0 ]]
+
+export BACKUP_DIR="$scratch/backups"
+export SUPABASE_DB_URL="postgresql://postgres@127.0.0.1:$PGPORT/original"
+export RESTORE_DB_URL="postgresql://postgres@127.0.0.1:$PGPORT/restored"
+tools/backup/backup.sh
+dumps=("$BACKUP_DIR"/*.dump)
+dump="${dumps[0]}"
+# Exercise the host and checksum checks before importing any rows.
+if RESTORE_DB_URL="$RESTORE_DB_URL?test=1" tools/backup/restore-drill.sh "$dump"; then
+  exit 1
+else
+  test $? -eq 2
+fi
+cp "$dump" "$BACKUP_DIR/bad.dump"
+printf '%064d  bad.dump\n' 0 > "$BACKUP_DIR/bad.dump.sha256"
+if tools/backup/restore-drill.sh "$BACKUP_DIR/bad.dump"; then exit 1; fi
+tools/backup/restore-drill.sh "$dump"
+for database in original restored; do
+  sql -d "$database" > "$scratch/$database.check" <<'SQL'
+-- Compare all business and sign-in rows, independent of physical ordering.
+select format('select %L, count(*), md5(string_agg(to_jsonb(t)::text, '''' order by to_jsonb(t)::text)) from %I.%I t;',
+              schemaname||'.'||tablename, schemaname, tablename)
+from pg_tables where schemaname in ('public','app')
+   or (schemaname = 'auth' and tablename in ('users','identities'))
+order by schemaname, tablename
+\gexec
+select n.nspname, p.oid::regprocedure, md5(p.prosrc)
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname in ('public','app') order by 1, p.oid::regprocedure::text, 3;
+SQL
+done
+diff -u "$scratch/original.check" "$scratch/restored.check"
+# Never overwrite the successfully restored dataset.
+if tools/backup/restore-drill.sh "$dump"; then exit 1; else test $? -eq 2; fi
+echo 'Backup round trip passed.'

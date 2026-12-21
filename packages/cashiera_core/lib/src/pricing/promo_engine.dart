@@ -1,8 +1,11 @@
+import 'dart:math';
+
 import 'package:cashiera_core/src/money.dart';
 import 'package:cashiera_core/src/pricing/allocation.dart';
 import 'package:cashiera_core/src/pricing/discount.dart';
 import 'package:cashiera_core/src/pricing/pricing_line.dart';
 import 'package:cashiera_core/src/pricing/promotion.dart';
+import 'package:cashiera_core/src/rounding.dart';
 
 /// Working state of one line while item-level promotions are applied.
 class PromoLineState {
@@ -54,7 +57,7 @@ List<PromoLineDiscount> applyItemPromotions(
         .toList();
     if (eligible.isEmpty) continue;
 
-    final amounts = switch (promo.rules) {
+    final applied = switch (promo.rules) {
       HappyHourRules(:final scope, :final discount) => _perLine(
         eligible.where((s) => scope.matches(s.line)),
         discount,
@@ -62,12 +65,14 @@ List<PromoLineDiscount> applyItemPromotions(
       final TieredQtyRules r => _tiered(eligible, r),
       final BuyXGetYRules r => _buyXGetY(eligible, r),
       final BundleRules r => _bundle(eligible, r),
-      MinPurchaseRules() => const <PromoLineState, int>{},
+      MinPurchaseRules() => _emptyPromoResult,
     };
 
+    var totalDiscount = 0;
     for (final state in eligible) {
-      final amount = (amounts[state] ?? 0).clamp(0, state.remaining);
+      final amount = (applied.amounts[state] ?? 0).clamp(0, state.remaining);
       if (amount == 0) continue;
+      totalDiscount += amount;
       state
         ..remaining -= amount
         ..touched = true
@@ -80,51 +85,95 @@ List<PromoLineDiscount> applyItemPromotions(
         ),
       );
     }
+    if (totalDiscount > 0) {
+      for (final state in applied.participants) {
+        state
+          ..touched = true
+          ..locked = state.locked || !promo.isStackable;
+      }
+    }
   }
   return result;
 }
 
+typedef _PromoResult = ({
+  Map<PromoLineState, int> amounts,
+  Set<PromoLineState> participants,
+});
+
+const _PromoResult _emptyPromoResult = (
+  amounts: <PromoLineState, int>{},
+  participants: <PromoLineState>{},
+);
+
 /// Percent of what is left of each line, or a fixed amount per unit.
-Map<PromoLineState, int> _perLine(
-  Iterable<PromoLineState> lines,
-  DiscountSpec discount,
-) => {
-  for (final s in lines)
-    s: switch (discount) {
+_PromoResult _perLine(Iterable<PromoLineState> lines, DiscountSpec discount) {
+  final amounts = <PromoLineState, int>{};
+  final participants = <PromoLineState>{};
+  for (final s in lines) {
+    final amount = switch (discount) {
       PercentDiscount() => discount.percentOf(s.remaining),
       FixedDiscount(:final amount) =>
         s.line.quantity.times(Money(amount)).rupiah,
-    },
-};
+    };
+    if (amount > 0) {
+      amounts[s] = amount;
+      participants.add(s);
+    }
+  }
+  return (amounts: amounts, participants: participants);
+}
 
-Map<PromoLineState, int> _tiered(
-  List<PromoLineState> eligible,
-  TieredQtyRules rules,
-) {
+_PromoResult _tiered(List<PromoLineState> eligible, TieredQtyRules rules) {
   final inScope = eligible.where((s) => rules.scope.matches(s.line)).toList();
   final milli = inScope.fold(0, (a, s) => a + s.line.quantity.milli);
+  final sortedTiers = [...rules.tiers]
+    ..sort((a, b) => a.minQuantity.compareTo(b.minQuantity));
   QtyTier? reached;
-  for (final tier in rules.tiers) {
-    if (milli >= tier.minQuantity * 1000) reached = tier;
+  for (final tier in sortedTiers) {
+    if (milli >= 0 &&
+        (tier.minQuantity <= 0 || milli ~/ 1000 >= tier.minQuantity)) {
+      reached = tier;
+    }
   }
-  if (reached == null) return const {};
+  if (reached == null) return _emptyPromoResult;
   return _perLine(inScope, reached.discount);
 }
 
 /// One sellable unit of a line, for promotions that count items.
 class _Unit {
-  const new(this.state, this.index);
+  const new(this.state, this.index, this.price);
 
   final PromoLineState state;
   final int index;
 
-  int get price => state.line.unitGross.rupiah;
+  /// Effective remaining value of this unit after earlier stackable promos.
+  final int price;
 }
 
-List<_Unit> _units(Iterable<PromoLineState> lines) => [
-  for (final s in lines)
-    for (var i = 0; i < s.line.wholeUnits; i++) _Unit(s, i),
-];
+List<_Unit> _units(Iterable<PromoLineState> lines) {
+  final result = <_Unit>[];
+  for (final s in lines) {
+    final count = s.line.wholeUnits;
+    if (count <= 0 || s.remaining <= 0) continue;
+    final milli = s.line.quantity.milli;
+    final wholeRemaining = count * 1000 == milli
+        ? s.remaining
+        : mulDivRoundHalfUp(
+            s.remaining,
+            count * 1000,
+            milli,
+          ).clamp(0, s.remaining);
+    final prices = allocateLargestRemainder(
+      wholeRemaining,
+      List.filled(count, 1),
+    );
+    for (var i = 0; i < count; i++) {
+      result.add(_Unit(s, i, prices[i]));
+    }
+  }
+  return result;
+}
 
 int _byPriceThenOrder(_Unit a, _Unit b, List<PromoLineState> order) {
   final byPrice = a.price.compareTo(b.price);
@@ -133,86 +182,199 @@ int _byPriceThenOrder(_Unit a, _Unit b, List<PromoLineState> order) {
   return byLine != 0 ? byLine : a.index.compareTo(b.index);
 }
 
-/// Each application takes the cheapest "get" units, then the dearest "buy"
-/// units among the rest; a unit is used once.
-Map<PromoLineState, int> _buyXGetY(
-  List<PromoLineState> eligible,
-  BuyXGetYRules rules,
-) {
-  final getPool = _units(eligible.where((s) => rules.getScope.matches(s.line)))
-    ..sort((a, b) => _byPriceThenOrder(a, b, eligible));
-  final buyPool = _units(eligible.where((s) => rules.buyScope.matches(s.line)))
-    ..sort((a, b) => _byPriceThenOrder(b, a, eligible));
-  final used = <(PromoLineState, int)>{};
-  final amounts = <PromoLineState, int>{};
-  var applications = 0;
-
-  while (rules.maxApplications == null ||
-      applications < rules.maxApplications!) {
-    final gets = getPool
-        .where((u) => !used.contains((u.state, u.index)))
-        .take(rules.getQuantity)
-        .toList();
-    if (gets.length < rules.getQuantity) break;
-    final getKeys = {for (final u in gets) (u.state, u.index)};
-    final buys = buyPool
-        .where((u) => !used.contains((u.state, u.index)))
-        .where((u) => !getKeys.contains((u.state, u.index)))
-        .take(rules.buyQuantity)
-        .toList();
-    if (buys.length < rules.buyQuantity) break;
-
-    for (final u in [...gets, ...buys]) {
-      used.add((u.state, u.index));
-    }
-    for (final u in gets) {
-      amounts[u.state] =
-          (amounts[u.state] ?? 0) + rules.getDiscount.percentOf(u.price);
-    }
-    applications++;
+/// Maximizes valid applications while choosing the cheapest "get" units and
+/// dearest remaining "buy" units without letting overlapping scopes starve
+/// each other; a unit is used once.
+_PromoResult _buyXGetY(List<PromoLineState> eligible, BuyXGetYRules rules) {
+  if (rules.buyQuantity <= 0 || rules.getQuantity <= 0) {
+    return _emptyPromoResult;
   }
-  return amounts;
+  if (rules.maxApplications != null && rules.maxApplications! <= 0) {
+    return _emptyPromoResult;
+  }
+
+  final buyLines = {
+    for (final s in eligible)
+      if (rules.buyScope.matches(s.line)) s,
+  };
+  final getLines = {
+    for (final s in eligible)
+      if (rules.getScope.matches(s.line)) s,
+  };
+  if (buyLines.isEmpty || getLines.isEmpty) return _emptyPromoResult;
+
+  final matchedLines = [
+    for (final s in eligible)
+      if (buyLines.contains(s) || getLines.contains(s)) s,
+  ];
+  final allUnits = _units(matchedLines);
+  final buyPool = [
+    for (final u in allUnits)
+      if (buyLines.contains(u.state)) u,
+  ]..sort((a, b) => _byPriceThenOrder(b, a, eligible));
+  final getPool = [
+    for (final u in allUnits)
+      if (getLines.contains(u.state)) u,
+  ]..sort((a, b) => _byPriceThenOrder(a, b, eligible));
+
+  var buyOnlyCount = 0;
+  var getOnlyCount = 0;
+  var bothCount = 0;
+  for (final u in allUnits) {
+    final inBuy = buyLines.contains(u.state);
+    final inGet = getLines.contains(u.state);
+    if (inBuy && inGet) {
+      bothCount++;
+    } else if (inBuy) {
+      buyOnlyCount++;
+    } else if (inGet) {
+      getOnlyCount++;
+    }
+  }
+
+  var maxApps = min(
+    (buyOnlyCount + bothCount) ~/ rules.buyQuantity,
+    min(
+      (getOnlyCount + bothCount) ~/ rules.getQuantity,
+      allUnits.length ~/ (rules.buyQuantity + rules.getQuantity),
+    ),
+  );
+  if (rules.maxApplications != null && maxApps > rules.maxApplications!) {
+    maxApps = rules.maxApplications!;
+  }
+  if (maxApps <= 0) return _emptyPromoResult;
+
+  final totalBuys = maxApps * rules.buyQuantity;
+  final totalGets = maxApps * rules.getQuantity;
+  final maxBothForGet = min(bothCount, buyOnlyCount + bothCount - totalBuys);
+
+  final gets = <_Unit>[];
+  var bothUsedForGet = 0;
+  for (final u in getPool) {
+    if (gets.length == totalGets) break;
+    if (buyLines.contains(u.state)) {
+      if (bothUsedForGet >= maxBothForGet) continue;
+      bothUsedForGet++;
+    }
+    gets.add(u);
+  }
+  if (gets.length < totalGets) return _emptyPromoResult;
+
+  final getKeys = {for (final u in gets) (u.state, u.index)};
+  final buys = buyPool
+      .where((u) => !getKeys.contains((u.state, u.index)))
+      .take(totalBuys)
+      .toList();
+  if (buys.length < totalBuys) return _emptyPromoResult;
+
+  final amounts = <PromoLineState, int>{};
+  var totalDiscount = 0;
+  for (final u in gets) {
+    final discount = rules.getDiscount.percentOf(u.price);
+    if (discount > 0) {
+      amounts[u.state] = (amounts[u.state] ?? 0) + discount;
+      totalDiscount += discount;
+    }
+  }
+  if (totalDiscount == 0) return _emptyPromoResult;
+  final participants = {
+    for (final u in gets) u.state,
+    for (final u in buys) u.state,
+  };
+  return (amounts: amounts, participants: participants);
 }
 
-/// Each application takes the dearest units for every component in turn and
-/// gives away the difference to the bundle price, spread by unit value.
-Map<PromoLineState, int> _bundle(
-  List<PromoLineState> eligible,
-  BundleRules rules,
-) {
-  final pools = [
-    for (final c in rules.components)
-      _units(eligible.where((s) => c.scope.matches(s.line)))
-        ..sort((a, b) => _byPriceThenOrder(b, a, eligible)),
+/// Each application finds the highest-value valid assignment of unused units
+/// across all components (handling overlapping scopes via bipartite matching)
+/// and spreads the saving to the bundle price by unit remaining value.
+_PromoResult _bundle(List<PromoLineState> eligible, BundleRules rules) {
+  if (rules.components.isEmpty ||
+      rules.components.any((c) => c.quantity <= 0)) {
+    return _emptyPromoResult;
+  }
+  if (rules.maxApplications != null && rules.maxApplications! <= 0) {
+    return _emptyPromoResult;
+  }
+
+  final componentCount = rules.components.length;
+  final stateMatches = <PromoLineState, List<bool>>{};
+  final matchedLines = <PromoLineState>[];
+  for (final s in eligible) {
+    final flags = [for (final c in rules.components) c.scope.matches(s.line)];
+    if (flags.any((m) => m)) {
+      stateMatches[s] = flags;
+      matchedLines.add(s);
+    }
+  }
+  if (matchedLines.isEmpty) return _emptyPromoResult;
+
+  final allUnits = _units(matchedLines)
+    ..sort((a, b) => _byPriceThenOrder(b, a, eligible));
+  final totalSlots = rules.components.fold(0, (a, c) => a + c.quantity);
+  if (allUnits.length < totalSlots) return _emptyPromoResult;
+
+  final slotComponent = [
+    for (var c = 0; c < componentCount; c++)
+      for (var q = 0; q < rules.components[c].quantity; q++) c,
   ];
   final used = <(PromoLineState, int)>{};
   final amounts = <PromoLineState, int>{};
+  final participants = <PromoLineState>{};
   var applications = 0;
 
   while (rules.maxApplications == null ||
       applications < rules.maxApplications!) {
-    final picked = <_Unit>[];
-    final pickedKeys = <(PromoLineState, int)>{};
-    var complete = true;
-    for (var c = 0; c < rules.components.length; c++) {
-      final take = pools[c]
-          .where((u) => !used.contains((u.state, u.index)))
-          .where((u) => !pickedKeys.contains((u.state, u.index)))
-          .take(rules.components[c].quantity)
-          .toList();
-      if (take.length < rules.components[c].quantity) {
-        complete = false;
+    final avail = [
+      for (final u in allUnits)
+        if (!used.contains((u.state, u.index))) u,
+    ];
+    if (avail.length < totalSlots) break;
+
+    var feasible = true;
+    for (var c = 0; c < componentCount; c++) {
+      var count = 0;
+      for (final u in avail) {
+        if (stateMatches[u.state]![c]) count++;
+      }
+      if (count < rules.components[c].quantity) {
+        feasible = false;
         break;
       }
-      picked.addAll(take);
-      pickedKeys.addAll(take.map((u) => (u.state, u.index)));
     }
-    if (!complete) break;
-    final value = picked.fold(0, (a, u) => a + u.price);
-    final saving = value - rules.bundlePrice;
-    if (saving <= 0) break;
+    if (!feasible) break;
 
-    used.addAll(pickedKeys);
+    final matchOfSlot = List<_Unit?>.filled(totalSlots, null);
+    bool tryMatch(_Unit unit, List<bool> visitedSlot) {
+      final flags = stateMatches[unit.state]!;
+      for (var s = 0; s < totalSlots; s++) {
+        if (!flags[slotComponent[s]] || visitedSlot[s]) continue;
+        visitedSlot[s] = true;
+        final prev = matchOfSlot[s];
+        if (prev == null || tryMatch(prev, visitedSlot)) {
+          matchOfSlot[s] = unit;
+          return true;
+        }
+      }
+      return false;
+    }
+
+    var matched = 0;
+    for (final u in avail) {
+      if (matched == totalSlots) break;
+      if (tryMatch(u, List<bool>.filled(totalSlots, false))) matched++;
+    }
+    if (matched < totalSlots) break;
+
+    final picked = [for (var s = 0; s < totalSlots; s++) matchOfSlot[s]!];
+    final value = picked.fold(0, (a, u) => a + u.price);
+    final rawSaving = value - rules.bundlePrice;
+    if (rawSaving <= 0 || value <= 0) break;
+    final saving = rawSaving > value ? value : rawSaving;
+
+    for (final u in picked) {
+      used.add((u.state, u.index));
+      participants.add(u.state);
+    }
     final shares = allocateLargestRemainder(saving, [
       for (final u in picked) u.price,
     ]);
@@ -221,5 +383,6 @@ Map<PromoLineState, int> _bundle(
     }
     applications++;
   }
-  return amounts;
+  if (amounts.isEmpty) return _emptyPromoResult;
+  return (amounts: amounts, participants: participants);
 }

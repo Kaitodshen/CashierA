@@ -15,7 +15,7 @@ import 'package:go_router/go_router.dart';
 /// `+12%` / `-5%` against yesterday, or null when yesterday had nothing.
 String? changeText(Money today, Money yesterday) {
   if (yesterday.rupiah == 0) return null;
-  final pct = (today.rupiah - yesterday.rupiah) * 100 / yesterday.rupiah;
+  final pct = (today.rupiah - yesterday.rupiah) * 100 / yesterday.rupiah.abs();
   final rounded = pct.round();
   return '${rounded > 0 ? '+' : ''}$rounded%';
 }

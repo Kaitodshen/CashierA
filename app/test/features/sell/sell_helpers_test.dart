@@ -168,7 +168,7 @@ void main() {
         receiptLabels(l10n),
       ).map((r) => '${r.$1}=${r.$2}').toList();
       expect(rows, [
-        'Subtotal=Rp 88.500',
+        'Subtotal=Rp 85.000',
         'Diskon tagihan=-Rp 5.000',
         'Total=Rp 80.000',
         'Kartu Debit=Rp 50.000',

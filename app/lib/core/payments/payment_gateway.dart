@@ -124,7 +124,9 @@ class MockGateway implements PaymentGateway {
   final Duration expiresIn;
   final _charges = <String, QrisCharge>{};
   final _streams = <String, StreamController<QrisCharge>>{};
+  final _timers = <String, Timer>{};
   final requests = <QrisRequest>[];
+  bool _disposed = false;
 
   /// What [cancel] finds at the gateway: true = the customer already paid.
   bool paidBeforeCancel = false;
@@ -134,7 +136,10 @@ class MockGateway implements PaymentGateway {
 
   void _set(QrisCharge c) {
     _charges[c.id] = c;
-    _stream(c.id).add(c);
+    if (!_disposed) {
+      final ctrl = _streams[c.id];
+      if (ctrl != null && !ctrl.isClosed) ctrl.add(c);
+    }
   }
 
   @override
@@ -152,19 +157,25 @@ class MockGateway implements PaymentGateway {
       expiresAt: clock.now().add(expiresIn),
     );
     _charges[charge.id] = charge;
-    if (autoPayAfter case final delay?) {
-      Timer(delay, () => markPaid(charge.id));
+    if (autoPayAfter case final delay? when !_disposed) {
+      _timers[charge.id]?.cancel();
+      _timers[charge.id] = Timer(delay, () {
+        _timers.remove(charge.id);
+        markPaid(charge.id);
+      });
     }
     return charge;
   }
 
   void markPaid(String id) {
+    _timers.remove(id)?.cancel();
     final c = _charges[id];
     if (c == null || c.state != ChargeState.pending) return;
     _set(c.copyWith(state: ChargeState.paid, providerRef: 'MOCK-$id'));
   }
 
   void expire(String id) {
+    _timers.remove(id)?.cancel();
     final c = _charges[id];
     if (c == null || c.state != ChargeState.pending) return;
     _set(c.copyWith(state: ChargeState.expired));
@@ -177,15 +188,23 @@ class MockGateway implements PaymentGateway {
     out = StreamController<QrisCharge>(
       onListen: () {
         if (_charges[chargeId] case final current?) out.add(current);
-        inner = _stream(chargeId).stream.listen(out.add);
+        if (!_disposed) {
+          inner = _stream(chargeId).stream.listen((c) {
+            if (!out.isClosed) out.add(c);
+          });
+        }
       },
-      onCancel: () => inner?.cancel(),
+      onCancel: () async {
+        await inner?.cancel();
+        if (!out.isClosed) await out.close();
+      },
     );
     return out.stream;
   }
 
   @override
   Future<QrisCharge> cancel(String chargeId) async {
+    _timers.remove(chargeId)?.cancel();
     final c = _charges[chargeId];
     if (c == null) throw const GatewayException('charge_not_found');
     if (c.state != ChargeState.pending) return c;
@@ -196,20 +215,46 @@ class MockGateway implements PaymentGateway {
     }
     return _charges[chargeId]!;
   }
+
+  /// Cancels pending auto-pay timers and closes all internal broadcast streams.
+  Future<void> dispose() async {
+    _disposed = true;
+    for (final t in _timers.values) {
+      t.cancel();
+    }
+    _timers.clear();
+    final controllers = _streams.values.toList();
+    _streams.clear();
+    for (final ctrl in controllers) {
+      if (!ctrl.isClosed) await ctrl.close();
+    }
+  }
 }
 
 /// Production: the `qris-create` / `qris-cancel` Edge Functions, and the
 /// charge row (Realtime, with a poll every [pollEvery] as a fallback).
 class SupabaseGateway implements PaymentGateway {
-  new(this._client, {this.pollEvery = const Duration(seconds: 3)});
+  new(
+    this._client, {
+    this.pollEvery = const Duration(seconds: 3),
+    this.timeout = const Duration(seconds: 20),
+  });
 
   final SupabaseClient _client;
   final Duration pollEvery;
+  final Duration timeout;
+  int _subSeq = 0;
 
   Future<QrisCharge> _invoke(String fn, Map<String, dynamic> body) async {
     try {
-      final res = await _client.functions.invoke(fn, body: body);
-      return QrisCharge.fromJson((res.data as Map).cast<String, dynamic>());
+      final res = await _client.functions
+          .invoke(fn, body: body)
+          .timeout(timeout);
+      final data = res.data;
+      if (data is! Map) {
+        throw const GatewayException('gateway_error', 'Unexpected response');
+      }
+      return QrisCharge.fromJson(data.cast<String, dynamic>());
     } on FunctionException catch (e) {
       final details = e.details;
       final code = details is Map ? details['error'] as String? : null;
@@ -220,18 +265,27 @@ class SupabaseGateway implements PaymentGateway {
       );
     } on GatewayException {
       rethrow;
-    } on Exception catch (e) {
-      // No network (SocketException / ClientException) or a timeout.
+    } on TimeoutException {
+      throw const GatewayException('offline', 'timeout');
+    } on FormatException catch (e) {
+      throw GatewayException('gateway_error', e.message);
+    } on Object catch (e) {
+      if (e is TypeError) {
+        throw GatewayException('gateway_error', '$e');
+      }
+      // No network (SocketException / ClientException) or unexpected error.
       throw GatewayException('offline', '$e');
     }
   }
 
   Future<QrisCharge> _status(String id) async {
-    final json = await _client.rpc<dynamic>(
-      'gateway_charge_status',
-      params: {'p_id': id},
-    );
-    return QrisCharge.fromJson((json as Map).cast<String, dynamic>());
+    final json = await _client
+        .rpc<dynamic>('gateway_charge_status', params: {'p_id': id})
+        .timeout(timeout);
+    if (json is! Map) {
+      throw const GatewayException('gateway_error', 'Unexpected response');
+    }
+    return QrisCharge.fromJson(json.cast<String, dynamic>());
   }
 
   @override
@@ -248,25 +302,60 @@ class SupabaseGateway implements PaymentGateway {
     Timer? timer;
     RealtimeChannel? channel;
     ChargeState? last;
+    var cancelled = false;
+    var inFlight = false;
+    var recheck = false;
+
+    Future<void> teardown() async {
+      timer?.cancel();
+      timer = null;
+      final ch = channel;
+      channel = null;
+      if (ch != null) {
+        try {
+          await _client.removeChannel(ch);
+        } on Object catch (_) {}
+      }
+    }
+
     Future<void> check() async {
+      if (cancelled || (last?.isFinal ?? false)) return;
+      if (inFlight) {
+        recheck = true;
+        return;
+      }
+      inFlight = true;
       try {
-        final c = await _status(chargeId);
-        if (c.state != last) {
-          last = c.state;
-          out.add(c);
-        }
-        if (c.state.isFinal) timer?.cancel();
-      } on Object catch (_) {
-        // Offline for a moment: the next poll tries again.
+        do {
+          recheck = false;
+          if (cancelled || (last?.isFinal ?? false)) break;
+          try {
+            final c = await _status(chargeId);
+            if (cancelled || (last?.isFinal ?? false)) break;
+            if (c.state != last) {
+              last = c.state;
+              if (!out.isClosed) out.add(c);
+            }
+            if (c.state.isFinal) {
+              unawaited(teardown());
+              break;
+            }
+          } on Object catch (_) {
+            // Offline for a moment: the next poll tries again.
+          }
+        } while (recheck && !cancelled && !(last?.isFinal ?? false));
+      } finally {
+        inFlight = false;
       }
     }
 
     out = StreamController<QrisCharge>(
       onListen: () {
+        final channelName = 'charge:$chargeId:${++_subSeq}';
         unawaited(check());
         timer = Timer.periodic(pollEvery, (_) => unawaited(check()));
         channel = _client
-            .channel('charge:$chargeId')
+            .channel(channelName)
             .onPostgresChanges(
               event: PostgresChangeEvent.update,
               schema: 'public',
@@ -281,8 +370,8 @@ class SupabaseGateway implements PaymentGateway {
             .subscribe();
       },
       onCancel: () async {
-        timer?.cancel();
-        if (channel != null) await _client.removeChannel(channel!);
+        cancelled = true;
+        await teardown();
       },
     );
     return out.stream;

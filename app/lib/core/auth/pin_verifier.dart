@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bcrypt/bcrypt.dart';
 import 'package:cashiera/core/auth/models.dart';
 import 'package:cashiera/core/database/app_database.dart';
@@ -39,14 +41,41 @@ class PinVerifier {
   static const maxAttempts = 5;
   static const lockDuration = Duration(minutes: 5);
 
+  /// Per-(database, employeeId) async lock so concurrent PIN attempts cannot
+  /// race past [maxAttempts].
+  static final Expando<Map<String, Future<void>>> _dbLocks = Expando();
+
   final AppDatabase _db;
   final PinHashCheck _check;
+
+  Map<String, Future<void>> get _locks =>
+      _dbLocks[_db] ??= <String, Future<void>>{};
 
   /// bcrypt is deliberately slow; run it off the UI thread.
   static Future<bool> bcryptCheck(String pin, String hash) =>
       compute(_checkpw, (pin, hash));
 
-  Future<PinResult> verify(String employeeId, String pin) async {
+  Future<T> _serialized<T>(String employeeId, Future<T> Function() body) async {
+    final locks = _locks;
+    final previous = locks[employeeId] ?? Future<void>.value();
+    final done = Completer<void>();
+    final next = previous.whenComplete(() => done.future);
+    locks[employeeId] = next;
+    try {
+      await previous;
+      return await body();
+    } finally {
+      done.complete();
+      if (identical(locks[employeeId], next)) {
+        unawaited(locks.remove(employeeId));
+      }
+    }
+  }
+
+  Future<PinResult> verify(String employeeId, String pin) =>
+      _serialized(employeeId, () => _verifyLocked(employeeId, pin));
+
+  Future<PinResult> _verifyLocked(String employeeId, String pin) async {
     final staff = await (_db.select(
       _db.localStaff,
     )..where((s) => s.employeeId.equals(employeeId))).getSingleOrNull();
@@ -64,27 +93,38 @@ class PinVerifier {
       return PinLocked(lockedUntil);
     }
 
-    if (await _check(pin, hash)) {
-      await (_db.delete(
+    final matched = await _check(pin, hash);
+    return await _db.transaction(() async {
+      final current = await (_db.select(
         _db.pinAttempts,
-      )..where((a) => a.employeeId.equals(employeeId))).go();
-      return PinOk(StaffMember.fromRow(staff));
-    }
+      )..where((a) => a.employeeId.equals(employeeId))).getSingleOrNull();
+      final currentLock = current?.lockedUntil;
+      if (currentLock != null && currentLock.isAfter(now)) {
+        return PinLocked(currentLock);
+      }
 
-    // An expired lock starts a fresh round of attempts.
-    final previous = lockedUntil != null ? 0 : attempts?.failedAttempts ?? 0;
-    final failed = previous + 1;
-    final lock = failed >= maxAttempts ? now.add(lockDuration) : null;
-    await _db
-        .into(_db.pinAttempts)
-        .insertOnConflictUpdate(
-          PinAttemptsCompanion.insert(
-            employeeId: employeeId,
-            failedAttempts: Value(failed),
-            lockedUntil: Value(lock),
-          ),
-        );
-    return lock != null ? PinLocked(lock) : PinMismatch(maxAttempts - failed);
+      if (matched) {
+        await (_db.delete(
+          _db.pinAttempts,
+        )..where((a) => a.employeeId.equals(employeeId))).go();
+        return PinOk(StaffMember.fromRow(staff));
+      }
+
+      // An expired lock starts a fresh round of attempts.
+      final previous = currentLock != null ? 0 : current?.failedAttempts ?? 0;
+      final failed = previous + 1;
+      final lock = failed >= maxAttempts ? now.add(lockDuration) : null;
+      await _db
+          .into(_db.pinAttempts)
+          .insertOnConflictUpdate(
+            PinAttemptsCompanion.insert(
+              employeeId: employeeId,
+              failedAttempts: Value(failed),
+              lockedUntil: Value(lock),
+            ),
+          );
+      return lock != null ? PinLocked(lock) : PinMismatch(maxAttempts - failed);
+    });
   }
 }
 

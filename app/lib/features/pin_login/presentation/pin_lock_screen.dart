@@ -31,6 +31,7 @@ class _PinLockScreenState extends ConsumerState<PinLockScreen> {
   bool _refreshing = false;
 
   Future<void> _verify(String pin) async {
+    if (_checking) return;
     final staff = _selected;
     if (staff == null) return;
     final l10n = context.l10n;
@@ -39,23 +40,28 @@ class _PinLockScreenState extends ConsumerState<PinLockScreen> {
       _checking = true;
       _message = null;
     });
-    final result = await ref
-        .read(pinVerifierProvider)
-        .verify(staff.employeeId, pin);
-    if (!mounted) return;
-    setState(() {
-      _checking = false;
-      _message = switch (result) {
-        PinOk() => null,
-        PinMismatch(:final attemptsLeft) => l10n.pinWrong(attemptsLeft),
-        PinLocked(:final until) => l10n.pinLocked(
-          DateFormat.Hm(locale).format(until.toLocal()),
-        ),
-        PinNoPin() => l10n.pinNoPin,
-      };
-    });
-    if (result case PinOk(:final staff)) {
-      ref.read(sessionControllerProvider.notifier).unlock(staff);
+    try {
+      final result = await ref
+          .read(pinVerifierProvider)
+          .verify(staff.employeeId, pin);
+      if (!mounted) return;
+      setState(() {
+        _message = switch (result) {
+          PinOk() => null,
+          PinMismatch(:final attemptsLeft) => l10n.pinWrong(attemptsLeft),
+          PinLocked(:final until) => l10n.pinLocked(
+            DateFormat.Hm(locale).format(until.toLocal()),
+          ),
+          PinNoPin() => l10n.pinNoPin,
+        };
+      });
+      if (result case PinOk(:final staff)) {
+        ref.read(sessionControllerProvider.notifier).unlock(staff);
+      }
+    } on Object catch (e) {
+      if (mounted) setState(() => _message = l10n.commonError('$e'));
+    } finally {
+      if (mounted) setState(() => _checking = false);
     }
   }
 
@@ -90,10 +96,12 @@ class _PinLockScreenState extends ConsumerState<PinLockScreen> {
           : _StaffGrid(
               staff: roster.isLoading ? _placeholders : staffList,
               selectedId: _selected?.employeeId,
-              onSelected: (s) => setState(() {
-                _selected = s;
-                _message = null;
-              }),
+              onSelected: _checking
+                  ? null
+                  : (s) => setState(() {
+                      _selected = s;
+                      _message = null;
+                    }),
             ),
     );
 
@@ -104,7 +112,7 @@ class _PinLockScreenState extends ConsumerState<PinLockScreen> {
             message: _message,
             checking: _checking,
             onSubmitted: _verify,
-            onBack: context.isWide
+            onBack: context.isWide || _checking
                 ? null
                 : () => setState(() => _selected = null),
           );
@@ -220,7 +228,7 @@ class _StaffGrid extends StatelessWidget {
 
   final List<StaffMember> staff;
   final String? selectedId;
-  final ValueChanged<StaffMember> onSelected;
+  final ValueChanged<StaffMember>? onSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -246,7 +254,7 @@ class _StaffGrid extends StatelessWidget {
             level: selected ? GlassLevel.solid : GlassLevel.regular,
             radius: AppRadius.tile,
             padding: const EdgeInsets.all(AppSpacing.md),
-            onTap: () => onSelected(member),
+            onTap: onSelected == null ? null : () => onSelected!(member),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [

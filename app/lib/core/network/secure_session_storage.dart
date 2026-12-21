@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -13,10 +14,32 @@ class SecureSessionStorage extends LocalStorage {
   Future<void> initialize() async {}
 
   @override
-  Future<bool> hasAccessToken() async => (await accessToken()) != null;
+  Future<bool> hasAccessToken() async {
+    try {
+      return (await accessToken()) != null;
+    } on PlatformException {
+      await _clearCorrupted();
+      return false;
+    }
+  }
 
   @override
-  Future<String?> accessToken() => _storage.read(key: _key);
+  Future<String?> accessToken() async {
+    try {
+      return await _storage.read(key: _key);
+    } on PlatformException {
+      // Corrupted Android Keystore / OS credential entry (e.g., after backup
+      // restore): drop it so bootstrap() never crashes before runApp().
+      await _clearCorrupted();
+      return null;
+    }
+  }
+
+  Future<void> _clearCorrupted() async {
+    try {
+      await _storage.delete(key: _key);
+    } on Object catch (_) {}
+  }
 
   @override
   Future<void> persistSession(String persistSessionString) =>

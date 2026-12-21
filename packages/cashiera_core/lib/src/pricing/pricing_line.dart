@@ -60,7 +60,7 @@ class PricingSettings {
     this.serviceChargeTaxable = true,
     this.roundingMode = RoundingMode.none,
     this.roundingUnit = 100,
-  });
+  }) : assert(roundingUnit > 0, 'roundingUnit must be positive');
 
   /// Effective tax rate; pass 0 when tax is switched off for the store.
   final int taxRateBps;
@@ -99,12 +99,16 @@ class Voucher {
       return raw == null ? null : DateTime.parse(raw);
     }
 
+    final discount = switch (json['discount_type']) {
+      'percent' => PercentDiscount(value),
+      'fixed' => FixedDiscount(value),
+      final other => throw FormatException('Unknown discount type', other),
+    };
+
     return Voucher(
       id: json['id'] as String,
       code: json['code'] as String,
-      discount: json['discount_type'] == 'percent'
-          ? PercentDiscount(value)
-          : FixedDiscount(value),
+      discount: discount,
       maxDiscount: json['max_discount'] == null
           ? null
           : Money((json['max_discount'] as num).toInt()),
@@ -156,10 +160,18 @@ class Voucher {
 
 /// Loyalty points the customer spends on this bill.
 class PointsRedemption {
-  const new({required this.points, required this.pointValue});
+  const new({
+    required this.points,
+    required this.pointValue,
+    this.minRedeemPoints = 0,
+  });
 
   final int points;
 
   /// Rupiah per point (business_profile.loyalty_point_value).
   final Money pointValue;
+
+  /// Minimum points that can be redeemed on one order. If clamping to what is
+  /// left to pay pushes the count below this, no points are redeemed.
+  final int minRedeemPoints;
 }

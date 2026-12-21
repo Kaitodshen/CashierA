@@ -1454,6 +1454,9 @@
       }
     }
   },
+  "posErrOrderClosed": "Pesanan ini sudah selesai atau dibatalkan.",
+  "posErrNotHeld": "Pesanan ini sudah tidak ditahan.",
+  "posErrKasbonDisabled": "Kasbon tidak aktif di toko ini.",
   "posErrShiftClosed": "Shift sudah ditutup.",
   "posErrNotCompleted": "Hanya transaksi selesai yang bisa di-void atau di-refund.",
   "posErrVoidAfterRefund": "Transaksi yang sudah di-refund tidak bisa di-void.",
@@ -2310,7 +2313,8 @@
   "qrisFailed": "Pembayaran gagal.",
   "qrisNewQr": "QR baru",
   "qrisCancel": "Batalkan QR",
-  "qrisOffline": "Tidak ada koneksi. QRIS dinamis butuh internet; pakai tunai atau stiker QRIS.",
+  "qrisOffline": "Koneksi terputus. Coba lagi untuk memeriksa QR yang sama sebelum meminta pembayaran lain.",
+  "qrisUnconfirmed": "Status pembayaran belum pasti. Jangan minta pelanggan membayar lagi.",
   "qrisNotConfigured": "Payment gateway belum diatur.",
   "qrisError": "Gagal membuat QR ({code}).",
   "@qrisError": {

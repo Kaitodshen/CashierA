@@ -39,6 +39,17 @@ class AdminCustomer {
   Money? kasbonLimit;
   bool isActive;
 
+  AdminCustomer copy() => AdminCustomer(
+    id: id,
+    code: code,
+    name: name,
+    phone: phone,
+    email: email,
+    pointsBalance: pointsBalance,
+    kasbonLimit: kasbonLimit,
+    isActive: isActive,
+  );
+
   Map<String, dynamic> toJson() => {
     'name': name.trim(),
     'phone': phone?.trim().isEmpty ?? true
@@ -181,11 +192,13 @@ class KasbonOverviewRow {
     required this.outstanding,
     required this.overdue,
     required this.oldestDue,
+    this.storeId,
     this.customerPhone,
     this.kasbonLimit,
   });
 
   factory fromJson(Map<String, dynamic> j) => KasbonOverviewRow(
+    storeId: j['store_id'] as String?,
     storeName: j['store_name'] as String,
     customerId: j['customer_id'] as String,
     customerName: j['customer_name'] as String,
@@ -197,6 +210,7 @@ class KasbonOverviewRow {
     oldestDue: DateTime.parse('${j['oldest_due']}T00:00:00Z'),
   );
 
+  final String? storeId;
   final String storeName;
   final String customerId;
   final String customerName;
@@ -231,6 +245,14 @@ class LoyaltySettings {
   int pointValue;
   int minRedeemPoints;
   int kasbonDueDays;
+
+  LoyaltySettings copy() => LoyaltySettings(
+    enabled: enabled,
+    earnAmount: earnAmount,
+    pointValue: pointValue,
+    minRedeemPoints: minRedeemPoints,
+    kasbonDueDays: kasbonDueDays,
+  );
 
   Map<String, dynamic> toJson() => {
     'loyalty_enabled': enabled,

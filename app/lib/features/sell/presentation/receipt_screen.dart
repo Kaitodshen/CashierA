@@ -159,7 +159,16 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
   bool _busy = false;
   bool _afterSaleDone = false;
 
+  @override
+  void didUpdateWidget(ReceiptScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.orderId != widget.orderId) {
+      _afterSaleDone = false;
+    }
+  }
+
   Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
     setState(() => _busy = true);
     try {
       await action();
@@ -178,14 +187,16 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
         bytes: bytes,
         filename: '${receipt.orderNumber}.pdf',
       );
+      if (!mounted) return;
       final ctx = ref.read(saleContextProvider);
       if (shared && ctx != null) {
+        final sync = ref.read(syncSchedulerProvider.notifier);
         await ReceiptPrinting(
           printers: ref.read(printerServiceProvider),
           orders: ref.read(orderServiceProvider),
           audit: ref.read(auditServiceProvider),
         ).shared(order: order, staff: ctx.staff, storeId: ctx.config.storeId);
-        ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+        sync.syncNow().ignore();
       }
     } on Exception catch (e) {
       if (mounted) AppToast.error(context, context.l10n.commonError('$e'));
@@ -198,6 +209,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
   );
 
   Future<void> _void(LocalOrderRow order) async {
+    if (_busy) return;
     final l10n = context.l10n;
     final ctx = ref.read(saleContextProvider);
     if (ctx == null) return;
@@ -223,6 +235,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
     }
     await _run(() async {
       try {
+        final sync = ref.read(syncSchedulerProvider.notifier);
         await ref
             .read(orderServiceProvider)
             .voidOrder(
@@ -231,7 +244,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
               reason: reason,
               approver: approver,
             );
-        ref.read(syncSchedulerProvider.notifier).syncNow().ignore();
+        sync.syncNow().ignore();
         if (mounted) {
           AppToast.success(context, l10n.voidDone(order.orderNumber));
         }

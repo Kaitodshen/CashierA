@@ -60,12 +60,21 @@ function sameText(a: string, b: string): boolean {
 }
 
 export async function verifyNotification(
-  n: Partial<MidtransNotification>,
+  n: unknown,
   serverKey: string,
 ): Promise<boolean> {
-  if (!serverKey || !n.order_id || !n.status_code || !n.gross_amount || !n.signature_key) return false;
-  const expected = await signatureKey(n.order_id, n.status_code, n.gross_amount, serverKey);
-  return sameText(expected, n.signature_key.toLowerCase());
+  if (!serverKey || n == null || typeof n !== 'object' || Array.isArray(n)) return false;
+  const rec = n as Record<string, unknown>;
+  if (
+    typeof rec.order_id !== 'string' || !rec.order_id ||
+    typeof rec.status_code !== 'string' || !rec.status_code ||
+    typeof rec.gross_amount !== 'string' || !rec.gross_amount ||
+    typeof rec.signature_key !== 'string' || !rec.signature_key
+  ) {
+    return false;
+  }
+  const expected = await signatureKey(rec.order_id, rec.status_code, rec.gross_amount, serverKey);
+  return sameText(expected, rec.signature_key.toLowerCase());
 }
 
 /** Midtrans transaction_status (and fraud_status for capture) → our status. */
@@ -90,20 +99,39 @@ export function mapStatus(transactionStatus: string, fraudStatus?: string): Char
   }
 }
 
-/** "10000.00" → 10000; fractions are refused (rupiah are whole). */
+/** "10000.00" → 10000; blank, non-positive, or fractional values are refused (rupiah are whole). */
 export function grossToRupiah(gross: string | number): number {
-  const value = typeof gross === 'number' ? gross : Number(gross);
-  if (!Number.isFinite(value) || !Number.isInteger(value)) {
-    throw new GatewayError('invalid_amount', `not a whole rupiah amount: ${gross}`);
+  if (typeof gross === 'string' && gross.trim() === '') {
+    throw new GatewayError('invalid_amount', `not a positive whole rupiah amount: ${gross}`);
+  }
+  const value = typeof gross === 'number'
+    ? gross
+    : typeof gross === 'string'
+    ? Number(gross.trim())
+    : Number.NaN;
+  if (!Number.isFinite(value) || !Number.isInteger(value) || value <= 0) {
+    throw new GatewayError('invalid_amount', `not a positive whole rupiah amount: ${gross}`);
   }
   return value;
 }
 
-/** "2026-11-07 12:15:00" (Midtrans, WIB) → ISO 8601 with +07:00. */
+/** "2026-11-07 12:15:00" (Midtrans, WIB) → ISO 8601 with +07:00; explicit offsets are preserved. */
 export function parseMidtransTime(text: string | undefined | null): string | null {
-  if (!text) return null;
-  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})/.exec(text);
-  return m ? `${m[1]}T${m[2]}+07:00` : null;
+  if (typeof text !== 'string' || !text.trim()) return null;
+  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.\d+)?\s*(Z|[+-]\d{2}:?\d{2})?$/i.exec(text.trim());
+  if (!m) return null;
+  const rawTz = m[3];
+  let tz = '+07:00';
+  if (rawTz) {
+    if (rawTz.toUpperCase() === 'Z') {
+      tz = 'Z';
+    } else if (rawTz.includes(':')) {
+      tz = rawTz;
+    } else {
+      tz = `${rawTz.slice(0, 3)}:${rawTz.slice(3)}`;
+    }
+  }
+  return `${m[1]}T${m[2]}${tz}`;
 }
 
 export type ChargeInput = {
@@ -118,11 +146,14 @@ export function chargeRequest(input: ChargeInput): Record<string, unknown> {
   if (!Number.isInteger(input.amount) || input.amount <= 0) {
     throw new GatewayError('invalid_amount', `amount must be a positive whole number: ${input.amount}`);
   }
+  const expiry = typeof input.expiryMinutes === 'number' && Number.isInteger(input.expiryMinutes) && input.expiryMinutes > 0
+    ? input.expiryMinutes
+    : 15;
   return {
     payment_type: 'qris',
     transaction_details: { order_id: input.chargeId, gross_amount: input.amount },
     qris: { acquirer: 'gopay' },
-    custom_expiry: { expiry_duration: input.expiryMinutes ?? 15, unit: 'minute' },
+    custom_expiry: { expiry_duration: expiry, unit: 'minute' },
     custom_field1: input.orderNumber ?? undefined,
   };
 }
@@ -136,10 +167,12 @@ export function parseCharge(json: Record<string, unknown>): ParsedCharge {
       String(json.status_message ?? 'charge refused'),
     );
   }
-  const qr = typeof json.qr_string === 'string' ? json.qr_string : '';
+  const qr = typeof json.qr_string === 'string' ? json.qr_string.trim() : '';
   if (!qr) throw new GatewayError('midtrans_no_qr', 'the charge has no QR string');
+  const trx = typeof json.transaction_id === 'string' ? json.transaction_id.trim() : '';
+  if (!trx) throw new GatewayError('midtrans_no_transaction_id', 'the charge has no transaction_id');
   return {
-    transactionId: String(json.transaction_id ?? ''),
+    transactionId: trx,
     qrString: qr,
     expiresAt: parseMidtransTime(json.expiry_time as string | undefined),
     status: mapStatus(String(json.transaction_status ?? 'pending'), json.fraud_status as string | undefined),

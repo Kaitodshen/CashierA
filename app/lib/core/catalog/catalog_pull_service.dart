@@ -32,6 +32,9 @@ const stockChangingEntities = {
 /// Outbox entities that change points or kasbon balances on the server.
 const balanceChangingEntities = {'order', 'refund', 'receivable_payment'};
 
+/// Outbox entities that change dining table status on the server.
+const tableChangingEntities = {'dining_table'};
+
 /// Brings the local catalog mirror up to date: per table, rows changed since
 /// the cursor (minus [overlap], so rows committed late are not missed), then
 /// server-side deletes from tombstones. Upserts are idempotent.
@@ -41,6 +44,7 @@ class CatalogPullService {
     required this.source,
     required this.storeId,
     this.pageSize = 500,
+    this.tombstonePageSize = 1000,
   });
 
   static const overlap = Duration(minutes: 5);
@@ -50,11 +54,11 @@ class CatalogPullService {
   final CatalogSource source;
   final String storeId;
   final int pageSize;
+  final int tombstonePageSize;
 
   Future<PullSummary> pull({bool includeStock = true}) async {
     var rows = 0;
     var stockSkipped = false;
-    _keepLocalBalances = await _pending(balanceChangingEntities);
     for (final spec in mirrorSpecs) {
       if (spec.isStock) {
         if (!includeStock || await _stockChangesPending()) {
@@ -62,7 +66,13 @@ class CatalogPullService {
           continue;
         }
       }
-      rows += await _pullTable(spec);
+      if (spec.table == 'dining_tables' &&
+          await _pending(tableChangingEntities)) {
+        continue;
+      }
+      final result = await _pullTable(spec);
+      rows += result.rows;
+      if (spec.isStock && result.skipped) stockSkipped = true;
     }
     final deleted = await _applyTombstones();
     return PullSummary(
@@ -72,13 +82,17 @@ class CatalogPullService {
     );
   }
 
-  Future<int> _pullTable(MirrorSpec spec) async {
+  Future<({int rows, bool skipped})> _pullTable(MirrorSpec spec) async {
     final cursor = await _readCursor(spec.table);
     final since =
         cursor?.subtract(overlap) ?? DateTime.fromMillisecondsSinceEpoch(0);
     var newest = cursor;
     var offset = 0;
     var total = 0;
+    var skipped = false;
+    final isBalanceTable =
+        spec.table == 'customers' || spec.table == 'receivables';
+    final isDiningTables = spec.table == 'dining_tables';
     while (true) {
       final page = await source.fetchChanged(
         spec,
@@ -88,24 +102,51 @@ class CatalogPullService {
         limit: pageSize,
       );
       if (page.isEmpty) break;
-      await db.batch((b) {
-        for (final json in page) {
-          if (spec.isJson) {
-            b.insert(
-              db.mirrorRecords,
-              MirrorRecordsCompanion.insert(
-                sourceTable: spec.table,
-                pk: spec.keyOf(json),
-                data: jsonEncode(json),
-                updatedAt: DateTime.parse(json['updated_at'] as String),
-              ),
-              mode: InsertMode.insertOrReplace,
-            );
-          } else {
-            _upsert(b, spec.table, json);
-          }
+      var aborted = false;
+      await db.transaction(() async {
+        // Re-check pending outbox mutations inside the SQLite transaction so
+        // sales/adjustments/clears made while the HTTP fetch was in flight are
+        // never overwritten by stale server values.
+        if (spec.isStock && await _stockChangesPending()) {
+          skipped = true;
+          aborted = true;
+          return;
         }
+        if (isDiningTables && await _pending(tableChangingEntities)) {
+          skipped = true;
+          aborted = true;
+          return;
+        }
+        final keepLocalBalances =
+            isBalanceTable && await _pending(balanceChangingEntities);
+        if (keepLocalBalances) {
+          skipped = true;
+        }
+        await db.batch((b) {
+          for (final json in page) {
+            if (spec.isJson) {
+              b.insert(
+                db.mirrorRecords,
+                MirrorRecordsCompanion.insert(
+                  sourceTable: spec.table,
+                  pk: spec.keyOf(json),
+                  data: jsonEncode(json),
+                  updatedAt: DateTime.parse(json['updated_at'] as String),
+                ),
+                mode: InsertMode.insertOrReplace,
+              );
+            } else {
+              _upsert(
+                b,
+                spec.table,
+                json,
+                keepLocalBalances: keepLocalBalances,
+              );
+            }
+          }
+        });
       });
+      if (aborted) break;
       for (final json in page) {
         final at = DateTime.parse(json['updated_at'] as String);
         if (newest == null || at.isAfter(newest)) newest = at;
@@ -114,33 +155,43 @@ class CatalogPullService {
       if (page.length < pageSize) break;
       offset += pageSize;
     }
-    if (newest != null && newest != cursor) {
+    // Never advance the cursor when stock/tables were skipped or balance
+    // columns were preserved, so once the outbox drains the server's newer
+    // values will be re-pulled even after the overlap window passes.
+    if (!skipped && newest != null && newest != cursor) {
       await _writeCursor(spec.table, newest.toUtc().toIso8601String());
     }
-    return total;
+    return (rows: total, skipped: skipped);
   }
 
   Future<int> _applyTombstones() async {
-    final after = int.tryParse(await _readRaw(tombstoneCursor) ?? '') ?? 0;
-    final tombstones = await source.fetchTombstones(afterId: after);
-    if (tombstones.isEmpty) return 0;
+    var after = int.tryParse(await _readRaw(tombstoneCursor) ?? '') ?? 0;
     var deleted = 0;
-    await db.transaction(() async {
-      for (final t in tombstones) {
-        final spec = mirrorSpecFor(t.table);
-        final shared = spec?.isJson == true && !spec!.storeScoped;
-        if (!shared && t.storeId != null && t.storeId != storeId) continue;
-        deleted += spec?.isJson == true
-            ? await (db.delete(db.mirrorRecords)..where(
-                    (r) =>
-                        r.sourceTable.equals(t.table) &
-                        r.pk.equals(spec!.keyOf(t.rowPk)),
-                  ))
-                  .go()
-            : await _delete(t);
-      }
-      await _writeCursor(tombstoneCursor, '${tombstones.last.id}');
-    });
+    while (true) {
+      final tombstones = await source.fetchTombstones(
+        afterId: after,
+        limit: tombstonePageSize,
+      );
+      if (tombstones.isEmpty) break;
+      await db.transaction(() async {
+        for (final t in tombstones) {
+          final spec = mirrorSpecFor(t.table);
+          final shared = spec?.isJson == true && !spec!.storeScoped;
+          if (!shared && t.storeId != null && t.storeId != storeId) continue;
+          deleted += spec?.isJson == true
+              ? await (db.delete(db.mirrorRecords)..where(
+                      (r) =>
+                          r.sourceTable.equals(t.table) &
+                          r.pk.equals(spec!.keyOf(t.rowPk)),
+                    ))
+                    .go()
+              : await _delete(t);
+        }
+        await _writeCursor(tombstoneCursor, '${tombstones.last.id}');
+      });
+      after = tombstones.last.id;
+      if (tombstones.length < tombstonePageSize) break;
+    }
     return deleted;
   }
 
@@ -190,11 +241,6 @@ class CatalogPullService {
 
   Future<bool> _stockChangesPending() => _pending(stockChangingEntities);
 
-  /// While sales, refunds or kasbon installments wait in the outbox, the
-  /// server's points and kasbon balances are older than this terminal's:
-  /// pulled rows keep the local balance (like stock).
-  bool _keepLocalBalances = false;
-
   Future<bool> _pending(Set<String> entities) async {
     final count = db.syncQueue.id.count();
     final query = db.selectOnly(db.syncQueue)
@@ -221,7 +267,12 @@ class CatalogPullService {
         SyncCursorsCompanion.insert(name: name, value: value),
       );
 
-  void _upsert(Batch b, String table, Map<String, dynamic> j) {
+  void _upsert(
+    Batch b,
+    String table,
+    Map<String, dynamic> j, {
+    bool keepLocalBalances = false,
+  }) {
     DateTime at() => DateTime.parse(j['updated_at'] as String);
     String s(String k) => j[k] as String;
     String? os(String k) => j[k] as String?;
@@ -407,7 +458,7 @@ class CatalogPullService {
           db.localCustomers,
           customer,
           onConflict: DoUpdate(
-            (_) => _keepLocalBalances
+            (_) => keepLocalBalances
                 ? customer.copyWith(pointsBalance: const Value.absent())
                 : customer,
           ),
@@ -427,7 +478,7 @@ class CatalogPullService {
           db.localReceivables,
           receivable,
           onConflict: DoUpdate(
-            (_) => _keepLocalBalances
+            (_) => keepLocalBalances
                 ? receivable.copyWith(
                     paidAmount: const Value.absent(),
                     status: const Value.absent(),

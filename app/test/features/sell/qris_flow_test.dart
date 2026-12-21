@@ -41,7 +41,75 @@ Future<void> startQris(WidgetTester tester) async {
   await tapKey(tester, 'pay-qris-create');
 }
 
+class _LostResponseGateway extends MockGateway {
+  @override
+  Future<QrisCharge> createQris(QrisRequest request) async {
+    final charge = await super.createQris(request);
+    if (requests.length == 1) {
+      markPaid(request.chargeId);
+      throw const GatewayException('offline');
+    }
+    return charge;
+  }
+}
+
+class _PendingCancelGateway extends MockGateway {
+  @override
+  Future<QrisCharge> cancel(String chargeId) async => QrisCharge(
+    id: chargeId,
+    state: ChargeState.pending,
+    amount: requests.single.amount,
+  );
+}
+
 void main() {
+  testWidgets('retry recovers a paid QR after a lost create response', (
+    tester,
+  ) async {
+    final gateway = _LostResponseGateway();
+    final (db, container) = await openTill(
+      tester,
+      const Size(1280, 900),
+      overrides: [paymentGatewayProvider.overrideWithValue(gateway)],
+    );
+    await addDynamicQris(db);
+    await tester.pumpAndSettle();
+    await startQris(tester);
+    expect(find.byKey(const Key('qris-error')), findsOneWidget);
+    await tapKey(tester, 'qris-new');
+    final id = gateway.requests.first.chargeId;
+    expect(gateway.requests.map((r) => r.chargeId), [id, id]);
+    expect(container.read(cartControllerProvider).gatewayTenders.single.id, id);
+    await tapKey(tester, 'pay-finish');
+    final order = await lastQueued(db, 'order.upsert');
+    expect(((order['payments'] as List).single as Map)['id'], id);
+    await waitForToasts(tester);
+    await finish(tester);
+  });
+
+  testWidgets('an unconfirmed cancellation keeps the original QR active', (
+    tester,
+  ) async {
+    final gateway = _PendingCancelGateway();
+    final (db, container) = await openTill(
+      tester,
+      const Size(1280, 900),
+      overrides: [paymentGatewayProvider.overrideWithValue(gateway)],
+    );
+    await addDynamicQris(db);
+    await tester.pumpAndSettle();
+    await startQris(tester);
+    await tapKey(tester, 'qris-cancel');
+    expect(find.byKey(const Key('qris-code')), findsOneWidget);
+    expect(find.textContaining('Jangan minta pelanggan'), findsOneWidget);
+    expect(container.read(cartControllerProvider).gatewayTenders, isEmpty);
+    gateway.markPaid(gateway.requests.single.chargeId);
+    await tester.pumpAndSettle();
+    expect(container.read(cartControllerProvider).gatewayTenders, hasLength(1));
+    await waitForToasts(tester);
+    await finish(tester);
+  });
+
   testWidgets('dynamic QRIS: pay, keep it on the bill, book it', (
     tester,
   ) async {
@@ -166,6 +234,140 @@ void main() {
     await tapKey(tester, 'sell-pay');
     expect(find.byKey(const Key('pay-method-cash')), findsOneWidget);
     expect(find.byKey(const Key('pay-method-qris_dynamic')), findsNothing);
+    await waitForToasts(tester);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'pressing Enter on dynamic QRIS opens gateway, not local tender',
+    (tester) async {
+      final gateway = MockGateway();
+      final (db, _) = await openTill(
+        tester,
+        const Size(1280, 900),
+        overrides: [paymentGatewayProvider.overrideWithValue(gateway)],
+      );
+      await addDynamicQris(db);
+      await tester.pumpAndSettle();
+
+      await tapKey(tester, 'sell-item-MIE-GRG-ORI');
+      await tapKey(tester, 'sell-pay');
+      await tapKey(tester, 'pay-method-qris_dynamic');
+      await tester.showKeyboard(find.byKey(const Key('pay-amount')));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('qris-code')), findsOneWidget);
+      expect(gateway.requests, hasLength(1));
+      expect(find.byKey(const Key('tender-0')), findsNothing);
+
+      await tapKey(tester, 'qris-cancel');
+      await waitForToasts(tester);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('dynamic QRIS rejects overpayment above remaining due', (
+    tester,
+  ) async {
+    final gateway = MockGateway();
+    final (db, _) = await openTill(
+      tester,
+      const Size(1280, 900),
+      overrides: [paymentGatewayProvider.overrideWithValue(gateway)],
+    );
+    await addDynamicQris(db);
+    await tester.pumpAndSettle();
+
+    await tapKey(tester, 'sell-item-MIE-GRG-ORI');
+    await tapKey(tester, 'sell-pay');
+    await tapKey(tester, 'pay-method-qris_dynamic');
+    await tester.enterText(find.byKey(const Key('pay-amount')), '10000');
+    await tapKey(tester, 'pay-qris-create');
+
+    expect(gateway.requests, isEmpty);
+    expect(find.byKey(const Key('qris-code')), findsNothing);
+
+    await waitForToasts(tester);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a stale held snapshot cannot cancel or replace a paid cart', (
+    tester,
+  ) async {
+    final gateway = MockGateway();
+    final (db, container) = await openTill(
+      tester,
+      const Size(1280, 900),
+      overrides: [paymentGatewayProvider.overrideWithValue(gateway)],
+    );
+    await addDynamicQris(db);
+    await tester.pumpAndSettle();
+    await tapKey(tester, 'sell-item-MIE-GRG-ORI');
+    await tapKey(tester, 'sell-hold');
+    await waitForToasts(tester);
+    final held = await db.select(db.localOrders).getSingle();
+    container.read(cartControllerProvider.notifier).resume(held);
+    await tester.pumpAndSettle();
+    await tapKey(tester, 'sell-pay');
+    await tapKey(tester, 'pay-method-qris_dynamic');
+    await tapKey(tester, 'pay-qris-create');
+    final id = gateway.requests.single.chargeId;
+    gateway.markPaid(id);
+    await tester.pumpAndSettle();
+    await waitForToasts(tester);
+    await go(tester, container, AppRoutes.orders);
+    await tester.tap(find.text('Ditahan (1)'));
+    await tester.pumpAndSettle();
+    await tapKey(tester, 'order-cancel-${held.orderNumber}');
+    expect(find.textContaining('sudah diterima'), findsOneWidget);
+    await waitForToasts(tester);
+    await tapKey(tester, 'order-${held.orderNumber}');
+    expect(container.read(cartControllerProvider).gatewayTenders.single.id, id);
+    await go(tester, container, AppRoutes.pay);
+    await tapKey(tester, 'pay-finish');
+    final order = await lastQueued(db, 'order.upsert');
+    expect(order['status'], 'completed');
+    expect(((order['payments'] as List).single as Map)['id'], id);
+    await waitForToasts(tester);
+    await finish(tester);
+  });
+
+  testWidgets('cannot resume a held order while active cart has paid QRIS', (
+    tester,
+  ) async {
+    final gateway = MockGateway();
+    final (db, container) = await openTill(
+      tester,
+      const Size(1280, 900),
+      overrides: [paymentGatewayProvider.overrideWithValue(gateway)],
+    );
+    await addDynamicQris(db);
+    await tester.pumpAndSettle();
+
+    // Hold one order first.
+    await tapKey(tester, 'sell-item-MIE-GRG-ORI');
+    await tapKey(tester, 'sell-hold');
+    await waitForToasts(tester);
+
+    // Start a second order and pay via dynamic QRIS.
+    await startQris(tester);
+    final activeOrderId = container.read(cartControllerProvider).orderId;
+    gateway.markPaid(gateway.requests.single.chargeId);
+    await tester.pumpAndSettle();
+    await waitForToasts(tester);
+
+    // Try to resume the held order: must be blocked.
+    await go(tester, container, AppRoutes.orders);
+    await tester.tap(find.text('Ditahan (1)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining(RegExp('^PST-T1-')).first);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('sudah diterima'), findsOneWidget);
+    expect(container.read(cartControllerProvider).orderId, activeOrderId);
+    expect(container.read(cartControllerProvider).gatewayTenders, hasLength(1));
+
     await waitForToasts(tester);
     await tester.pumpWidget(const SizedBox());
   });
