@@ -3,8 +3,10 @@ import 'package:cashiera/core/auth/pairing_code.dart';
 import 'package:cashiera/core/design_system/tokens.dart';
 import 'package:cashiera/core/design_system/widgets/buttons.dart';
 import 'package:cashiera/core/design_system/widgets/flow.dart';
+import 'package:cashiera/core/design_system/widgets/glass.dart';
 import 'package:cashiera/core/design_system/widgets/toasts.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
+import 'package:cashiera/core/providers.dart';
 import 'package:cashiera/core/session/session_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -35,13 +37,15 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     try {
       final device = await ref
           .read(sessionControllerProvider.notifier)
-          .pair(_code.text);
+          .pair(_code.text, confirmDiscard: _confirmDiscard);
       if (!mounted) return;
       final store = ref.read(sessionControllerProvider).value?.store;
       AppToast.success(
         context,
         l10n.pairSuccess(device.deviceCode, store?.store.name ?? ''),
       );
+    } on PairingDeclined {
+      if (mounted) AppToast.info(context, l10n.pairDeclined);
     } on BackendException catch (e) {
       if (mounted) AppToast.error(context, l10n.commonError(e.message));
     } on Exception catch (e) {
@@ -51,9 +55,38 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     }
   }
 
+  Future<bool> _confirmDiscard(int unsent) async {
+    if (!mounted) return false;
+    final l10n = context.l10n;
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => GlassDialog(
+        title: Text(l10n.pairDiscardTitle),
+        content: SingleChildScrollView(
+          child: Text(l10n.pairDiscardBody(unsent)),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('pairing-discard'),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(l10n.pairDiscardConfirm),
+          ),
+          FilledButton(
+            key: const Key('pairing-keep'),
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(l10n.commonCancel),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final unsent = ref.watch(syncOutstandingProvider).value ?? 0;
     return CenteredGlassPage(
       maxWidth: 460,
       child: Form(
@@ -70,6 +103,14 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
             ),
             const SizedBox(height: AppSpacing.sm),
             Text(l10n.pairBody),
+            if (unsent > 0) ...[
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                l10n.pairUnsent(unsent),
+                key: const Key('pairing-unsent'),
+                style: const TextStyle(color: AppColors.warning),
+              ),
+            ],
             const SizedBox(height: AppSpacing.xl),
             TextFormField(
               key: const Key('pairing-code'),

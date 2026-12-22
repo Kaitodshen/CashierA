@@ -206,6 +206,36 @@ abstract class AppLocalizations {
   /// **'Kode terdiri dari 8 huruf/angka (tanpa O, 0, I, 1).'**
   String get pairInvalidCode;
 
+  /// No description provided for @pairUnsent.
+  ///
+  /// In id, this message translates to:
+  /// **'Masih ada {count} penjualan atau perubahan yang belum terkirim di perangkat ini. Pasangkan ke toko yang sama untuk mengirimnya.'**
+  String pairUnsent(int count);
+
+  /// No description provided for @pairDiscardTitle.
+  ///
+  /// In id, this message translates to:
+  /// **'Hapus penjualan yang belum terkirim?'**
+  String get pairDiscardTitle;
+
+  /// No description provided for @pairDiscardBody.
+  ///
+  /// In id, this message translates to:
+  /// **'Kode ini untuk toko lain. {count} penjualan atau perubahan dari toko sebelumnya belum sampai ke server dan akan dihapus permanen.'**
+  String pairDiscardBody(int count);
+
+  /// No description provided for @pairDiscardConfirm.
+  ///
+  /// In id, this message translates to:
+  /// **'Hapus dan pasangkan'**
+  String get pairDiscardConfirm;
+
+  /// No description provided for @pairDeclined.
+  ///
+  /// In id, this message translates to:
+  /// **'Tidak dipasangkan. Tidak ada yang dihapus. Minta kode baru untuk toko sebelumnya.'**
+  String get pairDeclined;
+
   /// No description provided for @pairSuccess.
   ///
   /// In id, this message translates to:
@@ -2012,6 +2042,12 @@ abstract class AppLocalizations {
   /// **'Tidak ada tagihan yang ditahan.'**
   String get ordersNoHeld;
 
+  /// No description provided for @ordersStatusHeldPaid.
+  ///
+  /// In id, this message translates to:
+  /// **'QRIS dibayar'**
+  String get ordersStatusHeldPaid;
+
   /// No description provided for @ordersStatusHeld.
   ///
   /// In id, this message translates to:
@@ -3272,6 +3308,18 @@ abstract class AppLocalizations {
   /// **'Void {number} setelah struk dicetak.'**
   String voidApprovalPrinted(String number);
 
+  /// No description provided for @returnQrisVoid.
+  ///
+  /// In id, this message translates to:
+  /// **'{amount} dibayar lewat QRIS dan belum dikembalikan. Kembalikan ke pelanggan dari dashboard Midtrans.'**
+  String returnQrisVoid(String amount);
+
+  /// No description provided for @returnQrisRefund.
+  ///
+  /// In id, this message translates to:
+  /// **'{amount} di-refund lewat QRIS tetapi belum dikembalikan. Kembalikan ke pelanggan dari dashboard Midtrans.'**
+  String returnQrisRefund(String amount);
+
   /// No description provided for @voidDone.
   ///
   /// In id, this message translates to:
@@ -3827,7 +3875,7 @@ abstract class AppLocalizations {
   /// No description provided for @auditActionName.
   ///
   /// In id, this message translates to:
-  /// **'{action, select, shift_opened{Shift dibuka} shift_closed{Shift ditutup} cash_movement_in{Kas masuk} cash_movement_out{Kas keluar} order_voided{Transaksi di-void} order_refunded{Refund} order_cancelled{Tagihan dibatalkan} order_discount_approved{Diskon disetujui} pos_drawer_open_no_sale{Laci dibuka tanpa transaksi} receipt_reprinted{Struk dicetak ulang} device_paired{Terminal dipasangkan} device_revoked{Terminal dicabut} device_pairing_code_created{Kode pasang dibuat} employee_pin_set{PIN diatur} catalog_imported{Katalog diimpor} kasbon_repayment{Pembayaran kasbon} other{{action}}}'**
+  /// **'{action, select, shift_opened{Shift dibuka} shift_closed{Shift ditutup} cash_movement_in{Kas masuk} cash_movement_out{Kas keluar} order_voided{Transaksi di-void} order_refunded{Refund} order_cancelled{Tagihan dibatalkan} order_discount_approved{Diskon disetujui} pos_drawer_open_no_sale{Laci dibuka tanpa transaksi} receipt_reprinted{Struk dicetak ulang} device_paired{Terminal dipasangkan} device_replaced{Terminal diganti pasangan baru} device_revoked{Terminal dicabut} device_pairing_code_created{Kode pasang dibuat} employee_pin_set{PIN diatur} catalog_imported{Katalog diimpor} kasbon_repayment{Pembayaran kasbon} other{{action}}}'**
   String auditActionName(String action);
 
   /// No description provided for @pointsTitle.
@@ -5426,6 +5474,24 @@ abstract class AppLocalizations {
   /// **'Koneksi terputus. Coba lagi untuk memeriksa QR yang sama sebelum meminta pembayaran lain.'**
   String get qrisOffline;
 
+  /// No description provided for @qrisLeave.
+  ///
+  /// In id, this message translates to:
+  /// **'Tetap keluar'**
+  String get qrisLeave;
+
+  /// No description provided for @qrisLeft.
+  ///
+  /// In id, this message translates to:
+  /// **'QR belum dibatalkan. Pastikan pelanggan tidak membayarnya. Kalau terbayar, muncul di back office sebagai dibayar tanpa penjualan.'**
+  String get qrisLeft;
+
+  /// No description provided for @qrisNotSaved.
+  ///
+  /// In id, this message translates to:
+  /// **'Pembayaran QRIS sudah masuk, tetapi bill belum tersimpan ({reason}). Selesaikan penjualannya sekarang.'**
+  String qrisNotSaved(String reason);
+
   /// No description provided for @qrisUnconfirmed.
   ///
   /// In id, this message translates to:
@@ -5479,6 +5545,24 @@ abstract class AppLocalizations {
   /// In id, this message translates to:
   /// **'Tidak ada pembayaran QRIS pada periode ini.'**
   String get gatewayEmpty;
+
+  /// No description provided for @gatewayReturnDue.
+  ///
+  /// In id, this message translates to:
+  /// **'Kembalikan {amount}'**
+  String gatewayReturnDue(String amount);
+
+  /// No description provided for @gatewayReturnTotal.
+  ///
+  /// In id, this message translates to:
+  /// **'Harus dikembalikan ke pelanggan {amount} ({count})'**
+  String gatewayReturnTotal(String amount, int count);
+
+  /// No description provided for @gatewayReturnHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Penjualan ini di-void atau di-refund lewat QRIS. Aplikasi tidak mengirim uang kembali: periksa satu per satu di dashboard Midtrans. Daftar ini tetap menampilkannya setelah uang dikembalikan.'**
+  String get gatewayReturnHint;
 
   /// No description provided for @gatewayUnmatched.
   ///

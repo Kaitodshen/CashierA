@@ -107,9 +107,8 @@ class SyncEngine {
               await dao.markDone(item.id);
               sent++;
             case SyncRejected(:final code, :final message):
-              await dao.markFailed(item.id, '$code: $message');
-              failed++;
               if (revocationErrorCodes.contains(code)) {
+                await dao.release(item.id, '$code: $message');
                 return SyncRunSummary(
                   sent: sent,
                   failed: failed,
@@ -117,14 +116,15 @@ class SyncEngine {
                   deviceRevoked: true,
                 );
               }
+              await dao.markFailed(item.id, '$code: $message');
+              failed++;
           }
         } on FormatException catch (error) {
           await dao.markFailed(item.id, 'format_error: ${error.message}');
           failed++;
         } on SyncPermanentException catch (error) {
-          await dao.markFailed(item.id, '${error.code}: ${error.message}');
-          failed++;
           if (revocationErrorCodes.contains(error.code)) {
+            await dao.release(item.id, '${error.code}: ${error.message}');
             return SyncRunSummary(
               sent: sent,
               failed: failed,
@@ -132,6 +132,8 @@ class SyncEngine {
               deviceRevoked: true,
             );
           }
+          await dao.markFailed(item.id, '${error.code}: ${error.message}');
+          failed++;
         } on Object catch (error) {
           if (error is TypeError) {
             await dao.markFailed(item.id, 'type_error: $error');

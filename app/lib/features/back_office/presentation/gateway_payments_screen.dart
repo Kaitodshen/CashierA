@@ -57,6 +57,8 @@ class _GatewayPaymentsScreenState extends ConsumerState<GatewayPaymentsScreen> {
     final unmatched = all.where((c) => c.unmatched).toList();
     final paidTotal = paid.fold(Money.zero, (a, c) => a + c.amount);
     final unmatchedTotal = unmatched.fold(Money.zero, (a, c) => a + c.amount);
+    final toReturn = all.where((c) => c.returnDue.rupiah > 0).toList();
+    final returnTotal = toReturn.fold(Money.zero, (a, c) => a + c.returnDue);
 
     final muted = Theme.of(context).textTheme.bodySmall
         ?.copyWith(color: AppColors.textMuted);
@@ -104,6 +106,21 @@ class _GatewayPaymentsScreenState extends ConsumerState<GatewayPaymentsScreen> {
                 ),
                 Text(l10n.gatewayUnmatchedHint, style: muted),
               ],
+              if (toReturn.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  l10n.gatewayReturnTotal(
+                    returnTotal.format(),
+                    toReturn.length,
+                  ),
+                  key: const Key('gateway-return-total'),
+                  style: const TextStyle(
+                    color: AppColors.warning,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(l10n.gatewayReturnHint, style: muted),
+              ],
             ],
           ),
         ),
@@ -149,9 +166,13 @@ class _GatewayPaymentsScreenState extends ConsumerState<GatewayPaymentsScreen> {
                 cell: (c) => StatusChip(
                   label: c.unmatched
                       ? l10n.gatewayUnmatched
+                      : c.returnDue.rupiah > 0
+                      ? l10n.gatewayReturnDue(c.returnDue.format())
                       : l10n.gatewayStatus(c.status),
                   tone: c.unmatched
                       ? StatusTone.error
+                      : c.returnDue.rupiah > 0
+                      ? StatusTone.warning
                       : switch (c.status) {
                           'paid' => StatusTone.success,
                           'pending' => StatusTone.warning,

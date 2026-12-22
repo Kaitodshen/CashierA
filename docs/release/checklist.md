@@ -10,6 +10,9 @@ Use a fresh copy for each release candidate. Record the commit, date, platform a
 - [ ] Confirm migration version `20261108002200` is available. Test the migration against existing staging data. Reconcile sale, payment, stock and audit totals.
 - [ ] Run the database suite against a disposable Supabase test instance. Never run the suite in production.
 - [ ] Test two terminals selling and receiving stock while offline. Reconnect them and compare balances, dining tables, orders, loyalty points and receivables with the back office.
+- [ ] Confirm migration version `20261222002300` is available before the new app version goes out.
+- [ ] Take a till offline, sell with a promo, switch the promo off, reconnect. The sale is booked and a `SALE_REVIEW` alert appears.
+- [ ] Revoke a till with unsent sales, then pair it again with the same store. The sales arrive and the old shift can be closed.
 - [ ] Compare partial and full refunds, tax, service charge and cash rounding with store policy and X/Z reports.
 - [ ] Test lost QRIS responses, cancellation while pending, a customer paying during cancellation and restarting after a payment. Reconcile paid charges with orders before asking anyone to pay again.
 
@@ -48,5 +51,5 @@ Use a fresh copy for each release candidate. Record the commit, date, platform a
 
 ## 6. People
 
-- ⬜ Store managers know the new screens (Pembayaran QRIS and its "Dibayar, tanpa penjualan" flag).
+- ⬜ Store managers know the new screens (Pembayaran QRIS and its "Dibayar, tanpa penjualan" and "Kembalikan" flags).
 - ⬜ Who to call when the gateway is down: cashiers switch to the QRIS sticker (static) or cash.

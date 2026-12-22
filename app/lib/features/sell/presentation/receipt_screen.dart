@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:cashiera/app/app_mode.dart';
 import 'package:cashiera/core/auth/models.dart';
@@ -10,6 +11,7 @@ import 'package:cashiera/core/design_system/widgets/flow.dart';
 import 'package:cashiera/core/design_system/widgets/glass.dart';
 import 'package:cashiera/core/design_system/widgets/toasts.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
+import 'package:cashiera/core/pos/pos_services.dart';
 import 'package:cashiera/core/pos/receipt.dart';
 import 'package:cashiera/core/printing/receipt_printing.dart';
 import 'package:cashiera/core/providers.dart';
@@ -316,6 +318,20 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
         final receipt = ReceiptData.fromOrder(row, config);
         final completed = row.status == 'completed';
         final refunded = refunds.fold(0, (a, r) => a + r.amount);
+        // Voids and refunds only change the books; QRIS money stays with the
+        // gateway until someone sends it back.
+        final paidQris = gatewayPaid(row);
+        final refundedQris = refunds
+            .where((r) => r.methodType == 'qris')
+            .fold(0, (a, r) => a + r.amount);
+        final returnNotice = switch (row.status) {
+          _ when paidQris.rupiah == 0 => null,
+          'voided' => l10n.returnQrisVoid(paidQris.format()),
+          _ when refundedQris > 0 => l10n.returnQrisRefund(
+            Money(min(refundedQris, paidQris.rupiah)).format(),
+          ),
+          _ => null,
+        };
 
         final paper = GlassCard(
           level: GlassLevel.solid,
@@ -336,6 +352,17 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
+                ),
+              if (returnNotice != null)
+                Container(
+                  key: const Key('receipt-return-qris'),
+                  margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  decoration: BoxDecoration(
+                    color: AppColors.warningSoft,
+                    borderRadius: BorderRadius.circular(AppRadius.control),
+                  ),
+                  child: Text(returnNotice),
                 ),
               Center(child: ReceiptView(receipt: receipt)),
               if (row.status == 'voided' && row.voidedAt != null)

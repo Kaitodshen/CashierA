@@ -136,6 +136,10 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
         time.format(config?.localTime(o.updatedAt) ?? o.updatedAt.toLocal());
 
     StatusChip statusChip(LocalOrderRow o) => switch (o.status) {
+      'held' when hasGatewayPayment(o) => StatusChip(
+        label: l10n.ordersStatusHeldPaid,
+        tone: StatusTone.success,
+      ),
       'held' => StatusChip(
         label: l10n.ordersStatusHeld,
         tone: StatusTone.warning,

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:cashiera/core/database/app_database.dart';
@@ -282,13 +284,13 @@ void main() {
         isPermanentPostgrestError(
           const PostgrestException(message: 'denied', code: '42501'),
         ),
-        isTrue,
+        isFalse,
       );
       expect(
         isPermanentPostgrestError(
           const PostgrestException(message: 'unauthorized', code: '401'),
         ),
-        isTrue,
+        isFalse,
       );
       expect(
         isPermanentPostgrestError(
@@ -315,8 +317,13 @@ void main() {
     );
     final summary = await at(t0, engine.runOnce);
     expect(summary.deviceRevoked, isTrue);
-    expect(summary.failed, 1);
+    expect(summary.failed, 0);
     expect(transport.sent, ['a'], reason: 'stops immediately on revocation');
+    expect(
+      (await row('a')).status,
+      SyncStatus.pending,
+      reason: 'sent again once the terminal is paired again',
+    );
     expect((await row('b')).status, SyncStatus.pending);
   });
 
@@ -367,5 +374,34 @@ void main() {
     finish.complete(const SyncApplied({}));
     await Future.wait([runFuture, recoverFuture]);
     expect((await row('active')).status, SyncStatus.done);
+  });
+
+  test('a lost login asks to pair again and fails no sale', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      request.response
+        ..statusCode = 401
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode({'code': '42501', 'message': 'denied'}));
+      await request.response.close();
+    });
+    final client = SupabaseClient('http://127.0.0.1:${server.port}', 'anon');
+    addTearDown(client.dispose);
+    await at(t0, () async {
+      await enqueue('a');
+      await enqueue('b');
+    });
+    final summary = await at(
+      t0,
+      SyncEngine(
+        dao: db.syncQueueDao,
+        transport: SupabaseSyncTransport(client),
+        jitter: false,
+      ).runOnce,
+    );
+    expect(summary.deviceRevoked, isTrue);
+    final rows = await db.select(db.syncQueue).get();
+    expect(rows.map((r) => r.status).toSet(), {SyncStatus.pending});
   });
 }

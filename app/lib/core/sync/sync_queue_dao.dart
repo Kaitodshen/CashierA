@@ -110,6 +110,30 @@ class SyncQueueDao extends DatabaseAccessor<AppDatabase>
         );
   }
 
+  /// Queues every FAILED item again (after pairing with the same store: the
+  /// refusals may have been about the old pairing).
+  Future<void> retryAllFailed() async {
+    await (update(
+      syncQueue,
+    )..where((q) => q.status.equalsValue(SyncStatus.failed))).write(
+      const SyncQueueCompanion(
+        status: Value(SyncStatus.pending),
+        nextAttemptAt: Value(null),
+      ),
+    );
+  }
+
+  /// Puts an item back unchanged: this terminal may not send right now, but
+  /// nothing is wrong with the item.
+  Future<void> release(int id, String error) => _update(
+    id,
+    SyncQueueCompanion(
+      status: const Value(SyncStatus.pending),
+      lastError: Value(error),
+      nextAttemptAt: const Value(null),
+    ),
+  );
+
   /// Items left in SYNCING by a crash or kill go back to PENDING. Safe: the
   /// server deduplicates on client_uuid.
   Future<int> resetInterrupted() =>

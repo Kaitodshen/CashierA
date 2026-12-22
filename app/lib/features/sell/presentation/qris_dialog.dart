@@ -4,6 +4,7 @@ import 'package:barcode/barcode.dart';
 import 'package:cashiera/core/design_system/tokens.dart';
 import 'package:cashiera/core/design_system/widgets/buttons.dart';
 import 'package:cashiera/core/design_system/widgets/glass.dart';
+import 'package:cashiera/core/design_system/widgets/toasts.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
 import 'package:cashiera/core/payments/payment_gateway.dart';
 import 'package:cashiera_core/cashiera_core.dart';
@@ -107,6 +108,9 @@ class _QrisDialogState extends State<_QrisDialog> {
   StreamSubscription<QrisCharge>? _watch;
   Timer? _tick;
   bool _closed = false;
+
+  /// The gateway could not confirm a cancel: offer a way out without it.
+  bool _cancelFailed = false;
   // Retry a lost create response with the same provider order ID. Rotate it
   // only when a previous QR is known to be terminal.
   String? _attemptId;
@@ -160,7 +164,10 @@ class _QrisDialogState extends State<_QrisDialog> {
           }
         } on Object catch (e) {
           if (mounted) {
-            setState(() => _error = e);
+            setState(() {
+              _error = e;
+              _cancelFailed = true;
+            });
             _watch = widget.gateway
                 .watch(old.id)
                 .listen(_onUpdate, onError: _onWatchError);
@@ -172,6 +179,7 @@ class _QrisDialogState extends State<_QrisDialog> {
       setState(() {
         _error = null;
         _charge = null;
+        _cancelFailed = false;
       });
       if (old != null) _attemptId = null;
       final id = _attemptId ??= _uuid.v7();
@@ -239,10 +247,18 @@ class _QrisDialogState extends State<_QrisDialog> {
       if (mounted) {
         setState(() {
           _error = e;
+          _cancelFailed = true;
           _busy = false;
         });
       }
     }
+  }
+
+  /// Leaves a QR that could not be cancelled (no network). It may still be
+  /// paid; the back office then lists it as paid without a sale.
+  void _leave() {
+    AppToast.error(context, context.l10n.qrisLeft);
+    _close();
   }
 
   @override
@@ -331,6 +347,12 @@ class _QrisDialogState extends State<_QrisDialog> {
           child: SingleChildScrollView(child: Center(child: body)),
         ),
         actions: [
+          if (_cancelFailed && serverPending)
+            TextButton(
+              key: const Key('qris-leave'),
+              onPressed: _busy ? null : _leave,
+              child: Text(l10n.qrisLeave),
+            ),
           if (!pending && (charge != null || _error != null))
             TextButton(
               key: const Key('qris-new'),

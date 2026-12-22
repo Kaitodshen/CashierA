@@ -151,6 +151,21 @@ Rejection codes the app should translate for cashiers include `tax_mismatch`, `p
 
 **Payments (migration 1800).** Only a completed order carries payments; a held, open or cancelled snapshot with payments is refused (`payments_require_completion`). Expected cash and the X/Z cash sales count the cash of completed and voided sales only.
 
+**Late sales (migration 2300).** A till can be offline while the shop changes something, so these are booked instead of refused. The order gets `needs_review` with a `review_reason`, and a `SALE_REVIEW` alert shows on the back office Stock page:
+
+| `review_reason` | What changed |
+|---|---|
+| `promotion_inactive` | The promo was switched off or no longer applies to this store |
+| `voucher_inactive`, `voucher_changed` | The voucher was switched off, or only an earlier version of its terms allows the discount |
+| `kasbon_disabled` | Kasbon was switched off |
+| `discount_limit_changed` | The manual discount needed no approval under an earlier limit |
+| `loyalty_rule_changed` | The points fit an earlier points rule, not today's |
+| `staff_inactive` | The cashier or approver was deactivated. Their role and store must still fit |
+
+Earlier rules come from `app.settings_history`, filled by triggers and used for 90 days. Numbers that no version allowed are still refused. Deactivated staff are accepted only inside `sync_push` from a terminal (`app.staff_can`). Taking a permission away from a role, or moving someone to another store, still refuses their unsent work.
+
+**Paired again (migration 2300).** A till that is paired again is a new device. It may send, close and void in shifts of a *revoked* terminal of the same store (`app.is_own_or_retired_device`), never in those of a working one.
+
 **Money contract.** The server re-checks the arithmetic in [docs §4.5](../docs/phase-0-architecture.md#45-money-quantities-and-tax). The line sums must equal the header, the payments must equal the grand total, and the tax must be `round(base × r / (10000 + r))` when tax is included in the price, or `round(base × r / 10000)` when it is added on top. Quantities travel as decimal strings (`"1.250"`). Amounts are integer rupiah.
 
 ## 6. Other RPCs
@@ -161,6 +176,7 @@ Rejection codes the app should translate for cashiers include `tax_mismatch`, `p
 | `create_device_pairing_code(store_id, device_name)` | `device.manage` | 8-character code, valid 15 minutes |
 | `pair_device(code, platform, app_version)` | Anonymous terminal | Binds this sign-in to the store as `T<n>` |
 | `revoke_device(device_id, reason)` | `device.manage` | Cuts access immediately |
+| `retire_previous_device(device_id)` | A terminal paired less than 15 minutes ago | Revokes its earlier self in the same store, so its old shift can go on. Audited as `device.replaced` |
 | `device_heartbeat(app_version)` | Terminal | Last seen time and server time (for clock-skew checks) |
 | `device_staff()` | Terminal | Staff, permissions and bcrypt PIN hashes for offline PIN login |
 | `set_employee_pin(employee_id, pin)` | Self, or `employee.manage` in the same store (owners: anyone) | 4 to 6 digits; repeated digits and simple sequences are refused |
@@ -176,7 +192,7 @@ Rejection codes the app should translate for cashiers include `tax_mismatch`, `p
 | `gateway_charge_open(p)` | Paired terminal, write scope of the store | Opens a pending dynamic QRIS charge (id = the payment id) for an active gateway method; the same id again returns the same charge |
 | `gateway_charge_attach(id, provider_ref, qr_string, expires_at, raw)` and `gateway_charge_settle(id, status, gross_amount, transaction_id, raw)` | `service_role` only (Edge Functions) | Store Midtrans's answer; settle refuses another amount (`amount_mismatch`, audited), keeps `paid` final, accepts a late payment after expiry; every change is audited as `payment.gateway_<status>` |
 | `gateway_charge_status(id)` | `pos.sell` / `reports.view` in the store, or the service role | The charge as the terminal watches it |
-| `gateway_charge_list(store_id, from, to)` | `reports.view` | Charges by store-local date with `matched` (a sale booked it); paid and unmatched = money without a sale |
+| `gateway_charge_list(store_id, from, to)` | `reports.view` | Charges by store-local date with `matched` (a sale booked it); paid and unmatched = money without a sale. `return_due` = QRIS money to give back by hand after a void or a QRIS refund |
 | `complete_stock_opname(opname_id, employee_id)` | `inventory.opname` | Completes a draft opname |
 | `shift_summary(shift_id)` | Terminal, `shift.manage` or `reports.view` | X-report (open shift) or Z-report (closed) data, with the terminal code and the opener and closer names |
 | `shift_overview(store_id, from, to)` | `shift.manage` or `reports.view` | Shifts by business date (newest first, at most 500) with expected and counted cash, selisih, order count and sales |

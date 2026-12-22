@@ -70,6 +70,38 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pairInvalidCode => 'Codes are 8 letters/digits (no O, 0, I or 1).';
 
   @override
+  String pairUnsent(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count unsent sales or changes are',
+      one: '1 unsent sale or change is',
+    );
+    return '$_temp0 still on this device. Pair it with the same store to send them.';
+  }
+
+  @override
+  String get pairDiscardTitle => 'Delete unsent sales?';
+
+  @override
+  String pairDiscardBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count sales or changes',
+      one: '1 sale or change',
+    );
+    return 'This code is for another store. $_temp0 of the earlier store never reached the server and will be deleted for good.';
+  }
+
+  @override
+  String get pairDiscardConfirm => 'Delete and pair';
+
+  @override
+  String get pairDeclined =>
+      'Not paired. Nothing was deleted. Ask for a new code for the earlier store.';
+
+  @override
   String pairSuccess(String code, String store) {
     return 'Terminal $code is paired to $store.';
   }
@@ -1141,6 +1173,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ordersNoHeld => 'No bills on hold.';
 
   @override
+  String get ordersStatusHeldPaid => 'QRIS paid';
+
+  @override
   String get ordersStatusHeld => 'Held';
 
   @override
@@ -1850,6 +1885,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String returnQrisVoid(String amount) {
+    return '$amount was paid by QRIS and has not been sent back. Return it to the customer from the Midtrans dashboard.';
+  }
+
+  @override
+  String returnQrisRefund(String amount) {
+    return '$amount is refunded by QRIS but has not been sent back. Return it to the customer from the Midtrans dashboard.';
+  }
+
+  @override
   String voidDone(String number) {
     return '$number is voided. The stock is back.';
   }
@@ -2188,6 +2233,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'pos_drawer_open_no_sale': 'Drawer opened without a sale',
       'receipt_reprinted': 'Receipt reprinted',
       'device_paired': 'Terminal paired',
+      'device_replaced': 'Terminal replaced by a new pairing',
       'device_revoked': 'Terminal revoked',
       'device_pairing_code_created': 'Pairing code created',
       'employee_pin_set': 'PIN set',
@@ -3218,6 +3264,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'Connection lost. Retry to check the same QR before requesting another payment.';
 
   @override
+  String get qrisLeave => 'Leave anyway';
+
+  @override
+  String get qrisLeft =>
+      'The QR was not cancelled. Make sure the customer does not pay it. If they do, it shows in the back office as paid without a sale.';
+
+  @override
+  String qrisNotSaved(String reason) {
+    return 'The QRIS payment arrived, but the bill could not be saved yet ($reason). Finish the sale now.';
+  }
+
+  @override
   String get qrisUnconfirmed =>
       'Payment status is uncertain. Do not ask the customer to pay again.';
 
@@ -3252,6 +3310,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gatewayEmpty => 'No QRIS payments in this period.';
+
+  @override
+  String gatewayReturnDue(String amount) {
+    return 'Return $amount';
+  }
+
+  @override
+  String gatewayReturnTotal(String amount, int count) {
+    return 'To return to customers $amount ($count)';
+  }
+
+  @override
+  String get gatewayReturnHint =>
+      'These sales were voided or refunded by QRIS. The app does not send money back: check each one in the Midtrans dashboard. The list keeps showing them after you have returned the money.';
 
   @override
   String get gatewayUnmatched => 'Paid, no sale';

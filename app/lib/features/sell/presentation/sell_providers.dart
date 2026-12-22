@@ -204,6 +204,16 @@ class CartController extends _$CartController {
     );
   }
 
+  /// Takes over the number and version [held] got when it was saved while it
+  /// stays on screen.
+  void saved(Cart held) {
+    if (state.orderId != held.orderId) return;
+    state = state.copyWith(
+      orderNumber: held.orderNumber,
+      version: held.version,
+    );
+  }
+
   void clear() => state = _fresh();
 
   /// Starts a dine-in bill on [tableId] (F&B), or moves the current one there.

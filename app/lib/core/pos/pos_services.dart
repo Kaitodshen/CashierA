@@ -185,6 +185,23 @@ Future<void> addLocalStock(
   updates: {db.stockLevels},
 );
 
+/// Whether a held bill already carries QRIS money the gateway confirmed.
+bool hasGatewayPayment(LocalOrderRow order) =>
+    ((jsonDecode(order.cartJson) as Map)['gateway_tenders'] as List?)
+        ?.isNotEmpty ??
+    false;
+
+/// What the customer paid on [order] through the payment gateway.
+Money gatewayPaid(LocalOrderRow order) => Money(
+  [
+    for (final p
+        in (jsonDecode(order.payloadJson) as Map)['payments'] as List? ??
+            const [])
+      if (p case {'provider': String _, 'amount': final num amount})
+        amount.toInt(),
+  ].fold(0, (a, b) => a + b),
+);
+
 /// Holds, finishes and cancels bills. Each change writes the local order,
 /// the local stock and the outbox item in one transaction, so a sale is
 /// never half-saved, and receipts work offline at once.

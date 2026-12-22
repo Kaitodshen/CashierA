@@ -71,6 +71,26 @@ class AppLocalizationsId extends AppLocalizations {
       'Kode terdiri dari 8 huruf/angka (tanpa O, 0, I, 1).';
 
   @override
+  String pairUnsent(int count) {
+    return 'Masih ada $count penjualan atau perubahan yang belum terkirim di perangkat ini. Pasangkan ke toko yang sama untuk mengirimnya.';
+  }
+
+  @override
+  String get pairDiscardTitle => 'Hapus penjualan yang belum terkirim?';
+
+  @override
+  String pairDiscardBody(int count) {
+    return 'Kode ini untuk toko lain. $count penjualan atau perubahan dari toko sebelumnya belum sampai ke server dan akan dihapus permanen.';
+  }
+
+  @override
+  String get pairDiscardConfirm => 'Hapus dan pasangkan';
+
+  @override
+  String get pairDeclined =>
+      'Tidak dipasangkan. Tidak ada yang dihapus. Minta kode baru untuk toko sebelumnya.';
+
+  @override
   String pairSuccess(String code, String store) {
     return 'Terminal $code terpasang di $store.';
   }
@@ -1126,6 +1146,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get ordersNoHeld => 'Tidak ada tagihan yang ditahan.';
 
   @override
+  String get ordersStatusHeldPaid => 'QRIS dibayar';
+
+  @override
   String get ordersStatusHeld => 'Ditahan';
 
   @override
@@ -1828,6 +1851,16 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
+  String returnQrisVoid(String amount) {
+    return '$amount dibayar lewat QRIS dan belum dikembalikan. Kembalikan ke pelanggan dari dashboard Midtrans.';
+  }
+
+  @override
+  String returnQrisRefund(String amount) {
+    return '$amount di-refund lewat QRIS tetapi belum dikembalikan. Kembalikan ke pelanggan dari dashboard Midtrans.';
+  }
+
+  @override
   String voidDone(String number) {
     return '$number di-void. Stok dikembalikan.';
   }
@@ -2163,6 +2196,7 @@ class AppLocalizationsId extends AppLocalizations {
       'pos_drawer_open_no_sale': 'Laci dibuka tanpa transaksi',
       'receipt_reprinted': 'Struk dicetak ulang',
       'device_paired': 'Terminal dipasangkan',
+      'device_replaced': 'Terminal diganti pasangan baru',
       'device_revoked': 'Terminal dicabut',
       'device_pairing_code_created': 'Kode pasang dibuat',
       'employee_pin_set': 'PIN diatur',
@@ -3172,6 +3206,18 @@ class AppLocalizationsId extends AppLocalizations {
       'Koneksi terputus. Coba lagi untuk memeriksa QR yang sama sebelum meminta pembayaran lain.';
 
   @override
+  String get qrisLeave => 'Tetap keluar';
+
+  @override
+  String get qrisLeft =>
+      'QR belum dibatalkan. Pastikan pelanggan tidak membayarnya. Kalau terbayar, muncul di back office sebagai dibayar tanpa penjualan.';
+
+  @override
+  String qrisNotSaved(String reason) {
+    return 'Pembayaran QRIS sudah masuk, tetapi bill belum tersimpan ($reason). Selesaikan penjualannya sekarang.';
+  }
+
+  @override
   String get qrisUnconfirmed =>
       'Status pembayaran belum pasti. Jangan minta pelanggan membayar lagi.';
 
@@ -3206,6 +3252,20 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get gatewayEmpty => 'Tidak ada pembayaran QRIS pada periode ini.';
+
+  @override
+  String gatewayReturnDue(String amount) {
+    return 'Kembalikan $amount';
+  }
+
+  @override
+  String gatewayReturnTotal(String amount, int count) {
+    return 'Harus dikembalikan ke pelanggan $amount ($count)';
+  }
+
+  @override
+  String get gatewayReturnHint =>
+      'Penjualan ini di-void atau di-refund lewat QRIS. Aplikasi tidak mengirim uang kembali: periksa satu per satu di dashboard Midtrans. Daftar ini tetap menampilkannya setelah uang dikembalikan.';
 
   @override
   String get gatewayUnmatched => 'Dibayar, tanpa penjualan';

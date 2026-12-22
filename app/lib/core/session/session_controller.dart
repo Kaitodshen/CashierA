@@ -22,6 +22,11 @@ class SessionState {
   final StaffMember? staff;
 }
 
+/// The code was for another store, and the cashier kept the unsent sales.
+class PairingDeclined implements Exception {
+  const new();
+}
+
 /// Decides the app mode at startup and owns the transitions: pair, unlock,
 /// lock, sign in, sign out.
 @Riverpod(keepAlive: true)
@@ -51,7 +56,14 @@ class SessionController extends _$SessionController {
 
   /// Pairs this device as a terminal. Network calls happen first; local data
   /// is written only when all of them succeeded.
-  Future<PairedDevice> pair(String rawCode) async {
+  ///
+  /// Pairing with another store deletes what the earlier store never got.
+  /// [confirmDiscard] is asked first with the number of unsent items; without
+  /// a yes this throws [PairingDeclined] and deletes nothing.
+  Future<PairedDevice> pair(
+    String rawCode, {
+    Future<bool> Function(int unsent)? confirmDiscard,
+  }) async {
     final code = normalizePairingCode(rawCode);
     final backend = ref.read(terminalBackendProvider);
     final info = await PackageInfo.fromPlatform();
@@ -61,9 +73,24 @@ class SessionController extends _$SessionController {
       appVersion: info.version,
     );
     try {
+      final repo = ref.read(terminalRepositoryProvider);
+      final unsent = await repo.unsentForOtherStore(device.storeId);
+      if (unsent > 0 && !(await confirmDiscard?.call(unsent) ?? false)) {
+        throw const PairingDeclined();
+      }
       final store = await backend.fetchStore(device.storeId);
       final roster = await backend.fetchRoster();
-      final repo = ref.read(terminalRepositoryProvider);
+      final last = await repo.lastPairing();
+      if (last.deviceId case final previous?
+          when last.storeId == device.storeId && previous != device.deviceId) {
+        // The old shift still belongs to the earlier device until then. No
+        // network stops the pairing; a refusal does not.
+        try {
+          await backend.retirePrevious(previous);
+        } on BackendException catch (e) {
+          debugPrint('retirePrevious: ${e.code}');
+        }
+      }
       await repo.savePairing(device, store, roster);
       final terminal = await repo.load();
       state = AsyncData(

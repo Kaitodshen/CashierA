@@ -194,6 +194,7 @@ class CatalogAdminRepository {
           'LOW_STOCK',
           'STOCK_DISCREPANCY',
           'TRANSFER_DISCREPANCY',
+          'SALE_REVIEW',
         ])
         .order('created_at', ascending: false)
         .limit(100);
