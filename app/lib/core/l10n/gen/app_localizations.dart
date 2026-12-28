@@ -236,6 +236,12 @@ abstract class AppLocalizations {
   /// **'Perbarui daftar staf'**
   String get lockRefreshStaff;
 
+  /// No description provided for @rosterExpired.
+  ///
+  /// In id, this message translates to:
+  /// **'Perbarui daftar staf saat terhubung internet sebelum memasukkan PIN.'**
+  String get rosterExpired;
+
   /// No description provided for @lockStaffRefreshed.
   ///
   /// In id, this message translates to:

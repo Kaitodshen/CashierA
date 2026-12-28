@@ -47,6 +47,7 @@
   },
   "lockNoStaff": "Belum ada daftar staf. Sambungkan ke internet lalu perbarui.",
   "lockRefreshStaff": "Perbarui daftar staf",
+  "rosterExpired": "Perbarui daftar staf saat terhubung internet sebelum memasukkan PIN.",
   "lockStaffRefreshed": "Daftar staf diperbarui.",
   "pinWrong": "PIN salah. Sisa {count} percobaan.",
   "@pinWrong": {

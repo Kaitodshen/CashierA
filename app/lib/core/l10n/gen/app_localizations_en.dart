@@ -90,6 +90,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lockRefreshStaff => 'Refresh staff list';
 
   @override
+  String get rosterExpired =>
+      'Connect to the internet and refresh staff before entering a PIN.';
+
+  @override
   String get lockStaffRefreshed => 'Staff list refreshed.';
 
   @override

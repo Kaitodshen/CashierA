@@ -1,5 +1,1 @@
-import 'package:drift/drift.dart';
-import 'package:drift_flutter/drift_flutter.dart';
-
-/// The on-device SQLite file. Never opened on web (back office only).
-QueryExecutor openAppDatabase() => driftDatabase(name: 'cashiera');
+export 'connection_stub.dart' if (dart.library.io) 'connection_io.dart';

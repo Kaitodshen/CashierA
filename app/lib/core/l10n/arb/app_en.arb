@@ -23,6 +23,7 @@
   "lockEnterPin": "PIN for {name}",
   "lockNoStaff": "No staff list yet. Connect to the internet and refresh.",
   "lockRefreshStaff": "Refresh staff list",
+  "rosterExpired": "Connect to the internet and refresh staff before entering a PIN.",
   "lockStaffRefreshed": "Staff list refreshed.",
   "pinWrong": "Wrong PIN. {count} attempts left.",
   "pinLocked": "Too many attempts. Try again at {time}.",

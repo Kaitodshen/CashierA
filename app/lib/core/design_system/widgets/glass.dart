@@ -17,6 +17,13 @@ enum GlassLevel {
   final double alpha;
 }
 
+/// The back office uses flat, bordered cards instead of terminal shadows.
+class AdminSurfaces extends InheritedWidget {
+  const new({required super.child, super.key});
+  @override
+  bool updateShouldNotify(AdminSurfaces oldWidget) => false;
+}
+
 /// Frosted glass: a translucent white gradient (brighter at the top left),
 /// a bright edge, a 1 px top highlight and a rose-tinted shadow painted only
 /// outside the card. No blur filter: over the soft background it looks the
@@ -45,6 +52,16 @@ class GlassCard extends StatelessWidget {
       content = Material(
         type: MaterialType.transparency,
         child: InkWell(borderRadius: shape, onTap: onTap, child: content),
+      );
+    }
+    if (context.dependOnInheritedWidgetOfExactType<AdminSurfaces>() != null) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border.all(color: AppColors.hairline),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: content,
       );
     }
     return CustomPaint(

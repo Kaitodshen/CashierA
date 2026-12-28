@@ -5,7 +5,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// Keeps the Supabase session (including the terminal's refresh token) in the
 /// OS keystore instead of plain shared preferences.
 class SecureSessionStorage extends LocalStorage {
-  const new([this._storage = const FlutterSecureStorage()]);
+  const new([
+    this._storage = const FlutterSecureStorage(
+      iOptions: IOSOptions(
+        accessibility: KeychainAccessibility.unlocked_this_device,
+      ),
+    ),
+  ]);
 
   static const _key = 'cashiera.supabase.session';
   final FlutterSecureStorage _storage;

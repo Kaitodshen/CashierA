@@ -52,6 +52,7 @@ class _PinLockScreenState extends ConsumerState<PinLockScreen> {
           PinLocked(:final until) => l10n.pinLocked(
             DateFormat.Hm(locale).format(until.toLocal()),
           ),
+          PinExpired() => l10n.rosterExpired,
           PinNoPin() => l10n.pinNoPin,
         };
       });
@@ -168,11 +169,11 @@ class _PinLockScreenState extends ConsumerState<PinLockScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Expanded(
-                            flex: 65,
+                            flex: 58,
                             child: pane(_titled(l10n.lockTitle, grid)),
                           ),
                           const SizedBox(width: AppSpacing.lg),
-                          Expanded(flex: 35, child: pane(Center(child: pad))),
+                          Expanded(flex: 42, child: pane(Center(child: pad))),
                         ],
                       )
                     : pane(

@@ -1,0 +1,62 @@
+name: CashierA iPad (unsigned)
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  ipad:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.8
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Build for physical iPads
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          PAYMENT_GATEWAY: ${{ vars.PAYMENT_GATEWAY }}
+          TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+          TURNSTILE_BASE_URL: ${{ vars.TURNSTILE_BASE_URL }}
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import os, json, base64, re
+          key = os.environ['SUPABASE_ANON_KEY']
+          if os.environ['PAYMENT_GATEWAY'] not in ('','midtrans'):
+              raise SystemExit('Use midtrans or leave PAYMENT_GATEWAY unset')
+          if not re.fullmatch(r'https://[a-z0-9-]+\.supabase\.co/?', os.environ['SUPABASE_URL']):
+              raise SystemExit('Set SUPABASE_URL in Actions variables')
+          if not re.fullmatch('sb_publishable_[A-Za-z0-9_-]{16,}',key):
+              parts = key.split('.')
+              if len(parts)!=3 or json.loads(base64.urlsafe_b64decode(parts[1]+'==='))['role']!='anon':
+                  raise SystemExit('Use only a publishable key or legacy anon key')
+          if os.environ['TURNSTILE_SITE_KEY'] and not os.environ['TURNSTILE_BASE_URL'].startswith('https://'):
+              raise SystemExit('Set the Turnstile widget domain in TURNSTILE_BASE_URL')
+          PY
+          flutter build ios --release --no-codesign --no-pub \
+            --dart-define="SUPABASE_URL=${SUPABASE_URL%/}" \
+            --dart-define="SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" \
+            --dart-define="PAYMENT_GATEWAY=$PAYMENT_GATEWAY" \
+            --dart-define="TURNSTILE_SITE_KEY=$TURNSTILE_SITE_KEY" \
+            --dart-define="TURNSTILE_BASE_URL=$TURNSTILE_BASE_URL"
+          cd build/ios/iphoneos
+          test -f Runner.app/Runner
+          mkdir Payload
+          mv Runner.app Payload/
+          ditto -c -k --keepParent Payload CashierA-unsigned.ipa
+          unzip -tq CashierA-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CashierA-iPad
+          path: app/build/ios/iphoneos/CashierA-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 5

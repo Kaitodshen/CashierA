@@ -122,6 +122,38 @@ void main() {
     );
   }
 
+  test('an open shift never authorizes non-sales staff', () async {
+    final sale = await context();
+    final kitchen = SaleContext(
+      config: config,
+      deviceCode: 'T1',
+      shiftId: sale.shiftId,
+      staff: const StaffMember(
+        employeeId: 'k',
+        fullName: 'Dapur',
+        roleCode: 'kitchen',
+        permissions: {'kitchen.view'},
+        pinHash: null,
+      ),
+    );
+    final cart = Cart(orderId: 'food', startedAt: now, lines: [mie()]);
+    final bill = price(cart);
+    await expectLater(
+      orders.hold(cart: cart, bill: bill, ctx: kitchen),
+      throwsA(isA<PosPermissionException>()),
+    );
+    await expectLater(
+      orders.complete(
+        cart: cart,
+        bill: bill,
+        ctx: kitchen,
+        settlement: settle(bill.grandTotal, [cash(20000)]),
+      ),
+      throwsA(isA<PosPermissionException>()),
+    );
+    expect(await queued('order'), isEmpty);
+  });
+
   test('opening a shift queues shift.open once', () async {
     await context();
     await withClock(

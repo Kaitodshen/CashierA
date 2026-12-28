@@ -1,3 +1,4 @@
+import 'package:cashiera/core/auth/captcha.dart';
 import 'package:cashiera/core/auth/models.dart';
 import 'package:cashiera/core/auth/pairing_code.dart';
 import 'package:cashiera/core/design_system/tokens.dart';
@@ -33,9 +34,11 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     setState(() => _busy = true);
     final l10n = context.l10n;
     try {
+      final token = await captchaToken(context, ref);
+      if (!mounted || token == '') return;
       final device = await ref
           .read(sessionControllerProvider.notifier)
-          .pair(_code.text);
+          .pair(_code.text, captchaToken: token);
       if (!mounted) return;
       final store = ref.read(sessionControllerProvider).value?.store;
       AppToast.success(

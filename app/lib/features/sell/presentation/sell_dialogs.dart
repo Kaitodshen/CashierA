@@ -365,15 +365,16 @@ class _ApprovalDialogState extends ConsumerState<_ApprovalDialog> {
           .read(pinVerifierProvider)
           .verify(approver.employeeId, pin);
       if (!mounted) return;
-      if (result is PinOk) {
+      if (result is PinOk && result.staff.can(widget.permission)) {
         Navigator.of(context).pop(result.staff);
         return;
       }
       setState(() {
         _error = switch (result) {
-          PinOk() => null,
+          PinOk() => l10n.approvalNobody,
           PinMismatch(:final attemptsLeft) => l10n.pinWrong(attemptsLeft),
           PinLocked() => l10n.approvalLocked,
+          PinExpired() => l10n.rosterExpired,
           PinNoPin() => l10n.approvalNoPin,
         };
       });

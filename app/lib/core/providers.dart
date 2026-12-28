@@ -57,7 +57,10 @@ BackOfficeBackend backOfficeBackend(Ref ref) =>
     SupabaseBackOfficeBackend(ref.watch(supabaseClientProvider));
 
 @Riverpod(keepAlive: true)
-PinVerifier pinVerifier(Ref ref) => PinVerifier(ref.watch(appDatabaseProvider));
+PinVerifier pinVerifier(Ref ref) => PinVerifier(
+  ref.watch(appDatabaseProvider),
+  maxRosterAge: const Duration(hours: 24),
+);
 
 /// True when the device has any network interface up.
 @Riverpod(keepAlive: true)

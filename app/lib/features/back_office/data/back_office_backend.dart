@@ -27,7 +27,11 @@ class PairingCode {
 }
 
 abstract interface class BackOfficeBackend {
-  Future<void> signIn({required String email, required String password});
+  Future<void> signIn({
+    required String email,
+    required String password,
+    String? captchaToken,
+  });
   Future<void> signOut();
   bool get hasStaffSession;
   Future<Principal> currentPrincipal();
@@ -47,13 +51,20 @@ class SupabaseBackOfficeBackend implements BackOfficeBackend {
   }
 
   @override
-  Future<void> signIn({required String email, required String password}) =>
-      _guard(
-        () => _client.auth.signInWithPassword(email: email, password: password),
-      );
+  Future<void> signIn({
+    required String email,
+    required String password,
+    String? captchaToken,
+  }) => _guard(
+    () => _client.auth.signInWithPassword(
+      email: email,
+      password: password,
+      captchaToken: captchaToken,
+    ),
+  );
 
   @override
-  Future<void> signOut() => _guard(_client.auth.signOut);
+  Future<void> signOut() => _guard(() => _client.auth.signOut());
 
   @override
   Future<Principal> currentPrincipal() => _guard(() async {

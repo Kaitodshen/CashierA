@@ -91,6 +91,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get lockRefreshStaff => 'Perbarui daftar staf';
 
   @override
+  String get rosterExpired =>
+      'Perbarui daftar staf saat terhubung internet sebelum memasukkan PIN.';
+
+  @override
   String get lockStaffRefreshed => 'Daftar staf diperbarui.';
 
   @override

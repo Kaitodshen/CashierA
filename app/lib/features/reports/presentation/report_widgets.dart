@@ -166,7 +166,14 @@ class MoneyBarChart extends StatelessWidget {
       child: BarChart(
         BarChartData(
           maxY: most == 0 ? 1 : most * 1.15,
-          gridData: const FlGridData(show: false),
+          gridData: FlGridData(
+            drawVerticalLine: false,
+            getDrawingHorizontalLine: (_) => const FlLine(
+              color: Color(0xFFE3EAF1),
+              strokeWidth: 1,
+              dashArray: [4, 4],
+            ),
+          ),
           borderData: FlBorderData(show: false),
           barTouchData: BarTouchData(
             touchTooltipData: BarTouchTooltipData(
@@ -207,9 +214,18 @@ class MoneyBarChart extends StatelessWidget {
                 barRods: [
                   BarChartRodData(
                     toY: b.$2.rupiah.toDouble(),
-                    color: color,
-                    width: bars.length > 20 ? 6 : 14,
-                    borderRadius: BorderRadius.circular(3),
+                    color: bars.length == 7 && i < 6
+                        ? color.withValues(alpha: .65)
+                        : color,
+                    width: bars.length > 20
+                        ? 6
+                        : bars.length == 7 &&
+                              MediaQuery.sizeOf(context).width >= 760
+                        ? 38
+                        : 14,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(6),
+                    ),
                   ),
                 ],
               ),
@@ -227,6 +243,7 @@ class SummaryTile extends StatelessWidget {
     required this.value,
     this.detail,
     this.detailColor,
+    this.inGrid = false,
     this.icon,
     super.key,
   });
@@ -235,18 +252,21 @@ class SummaryTile extends StatelessWidget {
   final String value;
   final String? detail;
   final Color? detailColor;
+  final bool inGrid;
   final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return SizedBox(
-      width: 220,
+      width: inGrid ? null : 220,
       child: Padding(
-        padding: const EdgeInsets.only(
-          right: AppSpacing.md,
-          bottom: AppSpacing.md,
-        ),
+        padding: inGrid
+            ? EdgeInsets.zero
+            : const EdgeInsets.only(
+                right: AppSpacing.md,
+                bottom: AppSpacing.md,
+              ),
         child: GlassCard(
           padding: const EdgeInsets.all(AppSpacing.lg),
           child: Column(
@@ -255,7 +275,7 @@ class SummaryTile extends StatelessWidget {
               Row(
                 children: [
                   if (icon != null) ...[
-                    Icon(icon, size: 18, color: AppColors.success),
+                    Icon(icon, size: 18, color: theme.colorScheme.primary),
                     const SizedBox(width: AppSpacing.xs),
                   ],
                   Expanded(
@@ -267,6 +287,7 @@ class SummaryTile extends StatelessWidget {
               Text(
                 value,
                 style: theme.textTheme.titleLarge?.copyWith(
+                  fontSize: inGrid ? 24 : null,
                   fontWeight: FontWeight.w700,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),

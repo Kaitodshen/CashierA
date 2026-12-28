@@ -13,6 +13,7 @@ import 'package:cashiera/features/printing/print_actions.dart';
 import 'package:cashiera/features/printing/settings_cards.dart';
 import 'package:cashiera/features/sell/presentation/sell_providers.dart';
 import 'package:cashiera_core/cashiera_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -80,7 +81,11 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
       if (current != null) {
         _name.text = current.name;
         _address.text = current.address;
-        _connection = current.connection;
+        _connection =
+            defaultTargetPlatform == TargetPlatform.iOS &&
+                current.connection == PrinterConnection.usb
+            ? PrinterConnection.ble
+            : current.connection;
         _paperMm = current.paperMm;
         _opensDrawer = current.opensCashDrawer;
         _autoPrint = current.autoPrint;
@@ -262,10 +267,12 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
             SegmentedButton<PrinterConnection>(
               segments: [
                 for (final c in PrinterConnection.values)
-                  ButtonSegment(
-                    value: c,
-                    label: Text(connectionLabel(l10n, c)),
-                  ),
+                  if (c != PrinterConnection.usb ||
+                      defaultTargetPlatform != TargetPlatform.iOS)
+                    ButtonSegment(
+                      value: c,
+                      label: Text(connectionLabel(l10n, c)),
+                    ),
               ],
               selected: {_connection},
               onSelectionChanged: (v) => setState(() {

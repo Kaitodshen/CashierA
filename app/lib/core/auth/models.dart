@@ -66,7 +66,7 @@ class StaffMember {
 
   /// Owners hold every permission (same rule as the database).
   bool can(String permission) =>
-      roleCode == 'owner' || permissions.contains(permission);
+      isActive && (roleCode == 'owner' || permissions.contains(permission));
 
   String get initials {
     final parts = fullName.trim().split(RegExp(r'\s+'));

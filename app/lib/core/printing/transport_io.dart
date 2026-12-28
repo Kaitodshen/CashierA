@@ -32,7 +32,10 @@ class DevicePrinterTransport implements PrinterTransport {
       case PrinterConnection.network:
         await _sendTcp(printer.address, bytes);
       case PrinterConnection.ble || PrinterConnection.usb:
-        if (!_pluginPlatform) throw const PrinterException('unsupported');
+        if (!_pluginPlatform ||
+            (Platform.isIOS && printer.connection == PrinterConnection.usb)) {
+          throw const PrinterException('unsupported');
+        }
         await _sendPlugin(printer, bytes);
     }
   }
@@ -128,7 +131,10 @@ class DevicePrinterTransport implements PrinterTransport {
     });
     try {
       await plugin.getPrinters(
-        connectionTypes: const [ConnectionType.USB, ConnectionType.BLE],
+        connectionTypes: [
+          if (!Platform.isIOS) ConnectionType.USB,
+          ConnectionType.BLE,
+        ],
       );
       await Future<void>.delayed(timeout);
     } on Object catch (e) {

@@ -2,6 +2,7 @@ import 'package:cashiera/app/app.dart';
 import 'package:cashiera/core/config/env.dart';
 import 'package:cashiera/core/network/secure_session_storage.dart';
 import 'package:cashiera/core/providers.dart';
+import 'package:cashiera/core/session/session_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -25,7 +26,9 @@ Future<void> bootstrap() async {
   runApp(
     ProviderScope(
       overrides: [appEnvProvider.overrideWithValue(env)],
-      child: const CashierApp(),
+      child: env.isConfigured
+          ? const SessionGuard(child: CashierApp())
+          : const CashierApp(),
     ),
   );
 }

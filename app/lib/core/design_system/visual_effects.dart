@@ -1,6 +1,8 @@
 import 'package:cashiera/core/database/app_database.dart';
 import 'package:cashiera/core/providers.dart';
+import 'package:cashiera/core/session/session_controller.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'visual_effects.g.dart';
@@ -37,6 +39,11 @@ VisualEffectsRepository visualEffectsRepository(Ref ref) =>
 /// Whether real blur is on. The back office (web) always has it on.
 @Riverpod(keepAlive: true)
 Stream<bool> visualEffects(Ref ref) {
-  if (kIsWeb) return Stream.value(true);
+  if (kIsWeb ||
+      ref.watch(
+        sessionControllerProvider.select((s) => s.value?.device == null),
+      )) {
+    return Stream.value(true);
+  }
   return ref.watch(visualEffectsRepositoryProvider).watch();
 }

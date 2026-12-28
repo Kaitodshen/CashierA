@@ -139,3 +139,10 @@ create publication supabase_realtime;
 
 -- Supabase puts the extensions schema on the search path.
 set search_path to "$user", public, extensions;
+
+-- Supabase Auth maintains second-factor enrollment independently of JWTs.
+create table auth.mfa_factors (
+  id uuid primary key, user_id uuid not null references auth.users,
+  factor_type text not null, status text not null, secret text,
+  created_at timestamptz, updated_at timestamptz
+);

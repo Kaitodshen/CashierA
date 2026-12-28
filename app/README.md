@@ -1,5 +1,7 @@
 # CashierA app (Flutter)
 
+For the Windows admin with AltServer and the iPad pilot, see [CashierA Desk and iPad](../docs/release/desk-ipad.md).
+
 One codebase, two shells:
 
 | Device | Starts in | What it does |

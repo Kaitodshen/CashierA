@@ -1,3 +1,4 @@
+import 'package:cashiera/app/access.dart';
 import 'package:cashiera/app/app_mode.dart';
 import 'package:cashiera/app/shell/sidebar.dart';
 import 'package:cashiera/app/shell/terminal_nav.dart';
@@ -173,14 +174,16 @@ class _TerminalSidebar extends ConsumerWidget {
       ),
       items: [
         for (final s in TerminalSection.values)
-          SidebarItem(
-            key: Key('terminal-nav-${s.name}'),
-            icon: _icon(s),
-            label: _label(l10n, s),
-            selected: s == section,
-            collapsed: collapsed,
-            onTap: () => context.go(s.route),
-          ),
+          if (session?.staff != null &&
+              canOpenTerminal(session!.staff!, s.route))
+            SidebarItem(
+              key: Key('terminal-nav-${s.name}'),
+              icon: _icon(s),
+              label: _label(l10n, s),
+              selected: s == section,
+              collapsed: collapsed,
+              onTap: () => context.go(s.route),
+            ),
       ],
       footer: SidebarFooterCard(
         online: online,
@@ -210,6 +213,7 @@ class _TopBar extends ConsumerWidget {
     final config = ref.watch(posConfigProvider).value;
     final held = ref.watch(heldOrdersProvider).value?.length ?? 0;
     final staff = session?.staff;
+    final sell = staff?.can('pos.sell') ?? false;
     final fnb = config?.fnbMode ?? false;
     final kitchen = fnb && (staff?.can('kitchen.view') ?? false);
     final storeName = config?.storeName ?? session?.store?.store.name;
@@ -338,11 +342,11 @@ class _TopBar extends ConsumerWidget {
                     ],
                     const SizedBox(width: AppSpacing.md),
                     if (roomy) ...[
-                      if (fnb) ...[
+                      if (fnb && sell) ...[
                         tablesPill,
                         const SizedBox(width: AppSpacing.sm),
                       ],
-                      heldPill,
+                      if (sell) heldPill,
                       if (kitchen) ...[
                         const SizedBox(width: AppSpacing.sm),
                         kitchenPill,
@@ -352,10 +356,13 @@ class _TopBar extends ConsumerWidget {
                       const SizedBox(width: AppSpacing.sm),
                     ] else ...[
                       // Held orders stays one tap away on narrow screens.
-                      _HeldIconButton(badge: badge),
+                      if (sell) _HeldIconButton(badge: badge),
                       _OverflowMenu(
-                        tables: fnb,
+                        tables: fnb && sell,
                         kitchen: kitchen,
+                        sync:
+                            staff != null &&
+                            canOpenTerminal(staff, AppRoutes.sync),
                         onLock: lock,
                       ),
                     ],
@@ -425,11 +432,13 @@ class _OverflowMenu extends StatelessWidget {
   const new({
     required this.tables,
     required this.kitchen,
+    required this.sync,
     required this.onLock,
   });
 
   final bool tables;
   final bool kitchen;
+  final bool sync;
   final VoidCallback onLock;
 
   @override
@@ -458,7 +467,7 @@ class _OverflowMenu extends StatelessWidget {
             value: 'kitchen',
             child: Text(l10n.shellKitchen),
           ),
-        PopupMenuItem(value: 'sync', child: Text(l10n.posOpenSync)),
+        if (sync) PopupMenuItem(value: 'sync', child: Text(l10n.posOpenSync)),
         PopupMenuItem(
           key: const Key('terminal-lock'),
           value: 'lock',
@@ -477,13 +486,18 @@ class _BottomBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    final staff = ref.watch(sessionControllerProvider).value?.staff;
+    final items = TerminalSection.values
+        .where((s) => staff != null && canOpenTerminal(staff, s.route))
+        .toList();
+    if (items.length < 2) return const SizedBox.shrink();
     return NavigationBar(
       key: const Key('terminal-bottom-bar'),
-      selectedIndex: section?.index ?? 0,
-      onDestinationSelected: (i) => context.go(TerminalSection.values[i].route),
+      selectedIndex: items.contains(section) ? items.indexOf(section!) : 0,
+      onDestinationSelected: (i) => context.go(items[i].route),
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       destinations: [
-        for (final s in TerminalSection.values)
+        for (final s in items)
           NavigationDestination(
             key: Key('terminal-nav-${s.name}'),
             icon: Icon(_icon(s)),

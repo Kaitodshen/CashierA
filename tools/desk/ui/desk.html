@@ -1,0 +1,24 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CashierA · iPad</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5fa;color:#17223a;font:16px/1.5 'Segoe UI',sans-serif}header{background:#112336;color:white;padding:18px 6%;display:flex;align-items:center;justify-content:space-between}b{font-size:22px}b span{color:#6ce2c1}main{margin:5vh auto;max-width:990px;padding:20px}small{font-size:12px;font-weight:700;letter-spacing:1.6px;color:#08765f}h1{margin:5px 0 26px;font-size:34px;letter-spacing:-1px}h2{margin:9px 0;font-size:23px}section{background:white;border:1px solid #dce4eb;border-radius:20px;padding:26px}article{display:grid;grid-template-columns:1fr 1fr;gap:18px}p{color:#465970}a{color:#066750}button,.link{background:#076853;color:white;border-radius:10px;border:0;font:600 15px 'Segoe UI',sans-serif;padding:13px 18px;text-decoration:none;display:inline-block;cursor:pointer}header .link{background:#acffe2;color:#15372e}label{display:block;margin:16px 0 6px;font-weight:600;font-size:14px}input{width:100%;font:inherit;padding:11px;border:1px solid #bbc7d4;border-radius:9px;margin-bottom:10px}details{margin:20px 0;background:white;border-radius:16px;padding:22px}summary{cursor:pointer;font-weight:600}.hint{font-size:14px}.dot{color:#00a077} @media(max-width:660px){article{grid-template-columns:1fr}h1{font-size:28px}}
+</style><header><b>Cashier<span>A</span></b>{{if .URL}}<a class="link" href="/">Buka admin &nbsp; ↗</a>{{else}}<a class="link" href="#config">Hubungkan toko</a>{{end}}</header>
+<main><small>PERANGKAT &nbsp; / &nbsp; WINDOWS</small><h1>iPad &amp; AltServer</h1>
+<article><section><small>01 &nbsp; ALTSERVER</small>
+<h2>{{if .Running}}<span class="dot">●</span> Aktif di komputer{{else}}Belum terdeteksi{{end}}</h2>
+<p>{{if .Running}}Hubungkan iPad dan komputer ke Wi-Fi yang sama. Periksa hasil perpanjangan di AltStore pada iPad.{{else}}Pasang <a href="https://altstore.io/" target="_blank" rel="noreferrer">AltServer untuk Windows</a> dari situs resminya. Hubungkan iPad dengan kabel saat pengaturan pertama, lalu aktifkan sinkronisasi Wi-Fi.{{end}}</p>
+<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button name="do" value="start">{{if .Running}}Periksa lagi{{else}}Coba jalankan AltServer{{end}}</button></form>
+<p class="hint">Status ini hanya memeriksa proses AltServer di Windows. CashierA tidak meminta Apple ID.</p></section>
+<section><small>02 &nbsp; ALTSTORE CLASSIC</small><h2>{{.Title}}</h2><p>{{.Detail}}</p>
+<p class="hint">Buka My Apps → Refresh All. Catat waktu hanya jika CashierA sudah berhasil diperbarui. Masa berlaku sebenarnya mengikuti AltStore.</p>
+<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><label for="when">Waktu refresh berhasil</label><input id="when" type="datetime-local" name="when" value="{{.Now}}" required><button name="do" value="confirm">Catat konfirmasi</button></form></section></article>
+<details id="config" {{if not .URL}}open{{end}}><summary>Pengaturan toko &nbsp; {{.URL}}</summary>
+<p>Salin Project URL dan publishable key dari Supabase. Simpan hanya kunci publik. Jangan masukkan service role, secret key atau kata sandi.</p>
+<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Project URL<input name="url" type="url" placeholder="https://proyek.supabase.co" value="{{.URL}}" required></label>
+<label>Publishable key atau anon key<input name="key" autocomplete="off" placeholder="sb_publishable_…" required></label>
+<label>Site key Turnstile jika CAPTCHA aktif<input name="site" value="{{.Site}}"></label>
+<button name="do" value="config">Simpan pengaturan</button></form></details>
+<details><summary>Buka otomatis saat masuk Windows</summary>
+<p>Buka folder Startup, lalu letakkan <strong>pintasan</strong> CashierA Desk di dalamnya. Anda juga dapat menekan Win + R dan mengetik <strong>shell:startup</strong>. Hapus pintasan untuk menonaktifkan.</p>
+<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button name="do" value="startup">Buka folder Startup</button></form>
+<p>Desk juga mencoba menjalankan AltServer saat laptop aktif lagi setelah tidur lebih dari dua menit. Jika tersedia di iPad, tambahkan tindakan AltStore “Refresh All Apps” ke otomatisasi Pintasan pada jam kerja. Selalu cek hasilnya di AltStore.</p></details>
+<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><p class="hint">Menutup tab tetap membiarkan Desk aktif. Keluar dari admin sebelum menutup Desk.</p><button name="do" value="stop" style="background:#364e60">Tutup Desk</button></form></main></html>

@@ -2,6 +2,8 @@
 
 How to put CashierA into production: the Supabase project, the Midtrans gateway, the Android and Windows terminals, and the web back office. Work through [checklist.md](checklist.md) as you go.
 
+For the private iPad build and the Windows admin, follow [CashierA Desk and iPad](desk-ipad.md).
+
 ## 1. Supabase project
 
 1. Create a project on the **Pro plan** (the Free plan pauses idle projects and has no backups; risk R7 in the architecture). Pick the Singapore region (`ap-southeast-1`), the closest to Indonesia.
@@ -58,6 +60,7 @@ Copy `app/config/prod.example.json` to `app/config/prod.json` (git-ignored) and 
 
 - the project URL
 - the **publishable (anon) key** (never the service role key)
+- `TURNSTILE_SITE_KEY` and `TURNSTILE_BASE_URL` when CAPTCHA is enabled. Register the web origin and use an allowed HTTPS URL for the native widget. Keep the secret key in Supabase.
 - `PAYMENT_GATEWAY`: `midtrans`, or leave it empty to hide dynamic QRIS
 
 Every build below reads this file.

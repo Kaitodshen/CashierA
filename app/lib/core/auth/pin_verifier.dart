@@ -26,6 +26,10 @@ final class PinLocked extends PinResult {
   final DateTime until;
 }
 
+final class PinExpired extends PinResult {
+  const new();
+}
+
 final class PinNoPin extends PinResult {
   const new();
 }
@@ -36,8 +40,10 @@ typedef PinHashCheck = Future<bool> Function(String pin, String hash);
 /// roster. Same lockout rule as `verify_employee_pin`: 5 wrong tries lock that
 /// person for 5 minutes.
 class PinVerifier {
-  new(this._db, {PinHashCheck? check}) : _check = check ?? bcryptCheck;
+  new(this._db, {PinHashCheck? check, this.maxRosterAge})
+    : _check = check ?? bcryptCheck;
 
+  final Duration? maxRosterAge;
   static const maxAttempts = 5;
   static const lockDuration = Duration(minutes: 5);
 
@@ -85,6 +91,10 @@ class PinVerifier {
     }
 
     final now = clock.now();
+    if (maxRosterAge case final max?) {
+      final age = now.difference(staff.syncedAt);
+      if (age.isNegative || age >= max) return const PinExpired();
+    }
     final attempts = await (_db.select(
       _db.pinAttempts,
     )..where((a) => a.employeeId.equals(employeeId))).getSingleOrNull();
@@ -104,10 +114,16 @@ class PinVerifier {
       }
 
       if (matched) {
+        final latest = await (_db.select(
+          _db.localStaff,
+        )..where((s) => s.employeeId.equals(employeeId))).getSingleOrNull();
+        if (latest == null || !latest.isActive || latest.pinHash != hash) {
+          return const PinExpired();
+        }
         await (_db.delete(
           _db.pinAttempts,
         )..where((a) => a.employeeId.equals(employeeId))).go();
-        return PinOk(StaffMember.fromRow(staff));
+        return PinOk(StaffMember.fromRow(latest));
       }
 
       // An expired lock starts a fresh round of attempts.

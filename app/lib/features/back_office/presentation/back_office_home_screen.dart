@@ -2,12 +2,12 @@ import 'package:cashiera/core/auth/models.dart';
 import 'package:cashiera/core/design_system/tokens.dart';
 import 'package:cashiera/core/design_system/widgets/admin.dart';
 import 'package:cashiera/core/design_system/widgets/buttons.dart';
-import 'package:cashiera/core/design_system/widgets/data_display.dart';
 import 'package:cashiera/core/design_system/widgets/glass.dart';
 import 'package:cashiera/core/design_system/widgets/toasts.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
 import 'package:cashiera/core/providers.dart';
 import 'package:cashiera/features/back_office/data/back_office_backend.dart';
+import 'package:cashiera/features/back_office/presentation/admin_shell.dart';
 import 'package:cashiera/features/back_office/presentation/back_office_providers.dart';
 import 'package:cashiera/features/reports/presentation/dashboard_panel.dart';
 import 'package:flutter/material.dart';
@@ -66,31 +66,40 @@ class _Stores extends ConsumerWidget {
 
     return AdminPage(
       children: [
-        GlassCard(
+        Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            color: adminInk,
+            borderRadius: BorderRadius.circular(18),
+          ),
           child: Row(
             children: [
-              InitialsAvatar(name: principal.fullName ?? '?', size: 56),
-              const SizedBox(width: AppSpacing.lg),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       principal.fullName ?? '',
-                      style: theme.textTheme.headlineSmall,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 23,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -.6,
+                      ),
                     ),
+                    const SizedBox(height: 5),
                     Text(
                       l10n.adminRole(
                         principal.roleName ?? '',
                         principal.storeIds.length,
                       ),
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: AppColors.textMuted,
-                      ),
+                      style: const TextStyle(color: adminMint),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(width: 12),
+              const Icon(Icons.storefront_outlined, size: 42, color: adminMint),
             ],
           ),
         ),
@@ -151,8 +160,10 @@ class _Stores extends ConsumerWidget {
                               ),
                               const SizedBox(width: AppSpacing.md),
                               ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 420,
+                                constraints: BoxConstraints(
+                                  maxWidth:
+                                      (MediaQuery.sizeOf(context).width - 160)
+                                          .clamp(100, 420),
                                 ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,

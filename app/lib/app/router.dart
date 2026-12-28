@@ -1,3 +1,4 @@
+import 'package:cashiera/app/access.dart';
 import 'package:cashiera/app/app_mode.dart';
 import 'package:cashiera/app/shell/terminal_shell.dart';
 import 'package:cashiera/core/session/session_controller.dart';
@@ -52,22 +53,45 @@ part 'router.g.dart';
 
 @Riverpod(keepAlive: true)
 GoRouter router(Ref ref) {
-  final mode = ValueNotifier<AppMode>(AppMode.starting);
+  final session = ValueNotifier<SessionState>(
+    const SessionState(AppMode.starting),
+  );
   ref
     ..listen(sessionControllerProvider, (_, next) {
-      mode.value = switch (next) {
-        AsyncData(:final value) => value.mode,
-        AsyncError() => AppMode.signedOut,
-        _ => mode.value,
+      session.value = switch (next) {
+        AsyncData(:final value) => value,
+        AsyncError() => const SessionState(AppMode.signedOut),
+        _ => session.value,
       };
     }, fireImmediately: true)
-    ..onDispose(mode.dispose);
+    ..onDispose(session.dispose);
 
   final router = GoRouter(
     initialLocation: AppRoutes.splash,
-    refreshListenable: mode,
-    redirect: (context, state) =>
-        redirectFor(mode.value, state.matchedLocation, isWeb: kIsWeb),
+    refreshListenable: session,
+    redirect: (_, state) {
+      final current = session.value;
+      final path = state.matchedLocation;
+      final redirect = redirectFor(current.mode, path, isWeb: kIsWeb);
+      if (current.mode == AppMode.terminalUnlocked && !kIsWeb) {
+        final staff = current.staff;
+        if (staff == null) {
+          return path == AppRoutes.lock ? null : AppRoutes.lock;
+        }
+        if (redirect != null || !canOpenTerminal(staff, path)) {
+          final home = terminalLanding(staff);
+          return path == home ? null : home;
+        }
+      }
+      if (current.mode == AppMode.backOffice) {
+        final principal = current.principal;
+        if (principal == null || !validAdmin(principal)) {
+          return path == AppRoutes.adminSignIn ? null : AppRoutes.adminSignIn;
+        }
+        if (!canOpenAdmin(principal, path)) return AppRoutes.admin;
+      }
+      return redirect;
+    },
     routes: [
       GoRoute(path: AppRoutes.splash, builder: (_, _) => const SplashScreen()),
       GoRoute(path: AppRoutes.setup, builder: (_, _) => const SetupScreen()),
@@ -162,7 +186,8 @@ GoRouter router(Ref ref) {
         builder: (_, _) => const SignInScreen(),
       ),
       ShellRoute(
-        builder: (_, _, child) => AdminShell(child: child),
+        builder: (_, _, child) =>
+            AdminShell(principal: session.value.principal, child: child),
         routes: [
           GoRoute(
             path: AppRoutes.admin,

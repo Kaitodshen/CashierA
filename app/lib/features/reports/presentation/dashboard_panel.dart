@@ -90,9 +90,10 @@ class _Body extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
+        _Columns(
           children: [
             SummaryTile(
+              inGrid: true,
               key: const Key('dash-sales'),
               icon: Icons.payments_outlined,
               label: l10n.colNetSales,
@@ -105,20 +106,25 @@ class _Body extends StatelessWidget {
                   ? null
                   : change.startsWith('-')
                   ? AppColors.error
-                  : AppColors.success,
+                  : theme.colorScheme.primary,
             ),
             SummaryTile(
+              inGrid: true,
+              icon: Icons.receipt_long_outlined,
               label: l10n.colOrders,
               value: '${t.orders}',
               detail: l10n.dashVsYesterday('${y.orders}'),
             ),
             SummaryTile(
+              inGrid: true,
+              icon: Icons.shopping_bag_outlined,
               label: l10n.colAverage,
               value: t.average.format(),
               detail: l10n.dashVsYesterday(y.average.format()),
             ),
           ],
         ),
+        const SizedBox(height: 12),
         Wrap(
           spacing: AppSpacing.sm,
           runSpacing: AppSpacing.sm,
@@ -166,81 +172,74 @@ class _Body extends StatelessWidget {
             ),
           ),
         ),
-        Wrap(
-          spacing: AppSpacing.md,
-          runSpacing: AppSpacing.md,
+        const SizedBox(height: 12),
+        _Columns(
           children: [
-            SizedBox(
-              width: 420,
-              child: GlassCard(
-                level: GlassLevel.solid,
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                child: Padding(
-                  padding: EdgeInsets.zero,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(l10n.dashTop, style: theme.textTheme.titleSmall),
-                      if (data.topProducts.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: AppSpacing.sm),
-                          child: Text(l10n.dashNothing),
-                        ),
-                      for (final p in data.topProducts)
-                        ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(p.name),
-                          subtitle: Text('${p.quantity.toPlain()} ×'),
-                          trailing: Text(p.net.format()),
-                        ),
-                    ],
-                  ),
+            GlassCard(
+              level: GlassLevel.solid,
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Padding(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(l10n.dashTop, style: theme.textTheme.titleSmall),
+                    if (data.topProducts.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: AppSpacing.sm),
+                        child: Text(l10n.dashNothing),
+                      ),
+                    for (final p in data.topProducts)
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(p.name),
+                        subtitle: Text('${p.quantity.toPlain()} ×'),
+                        trailing: Text(p.net.format()),
+                      ),
+                  ],
                 ),
               ),
             ),
-            SizedBox(
-              width: 420,
-              child: GlassCard(
-                level: GlassLevel.solid,
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                child: Padding(
-                  padding: EdgeInsets.zero,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        l10n.dashPayments,
-                        style: theme.textTheme.titleSmall,
+            GlassCard(
+              level: GlassLevel.solid,
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Padding(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(l10n.dashPayments, style: theme.textTheme.titleSmall),
+                    if (data.payments.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: AppSpacing.sm),
+                        child: Text(l10n.dashNothing),
                       ),
-                      if (data.payments.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: AppSpacing.sm),
-                          child: Text(l10n.dashNothing),
+                    for (final m in data.payments)
+                      Padding(
+                        padding: const EdgeInsets.only(top: AppSpacing.sm),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(child: Text(m.name)),
+                                Text(m.amount.format()),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            LinearProgressIndicator(
+                              minHeight: 8,
+                              borderRadius: BorderRadius.circular(8),
+                              backgroundColor: const Color(0xFFE4EEE9),
+                              value: payments.rupiah == 0
+                                  ? 0
+                                  : m.amount.rupiah / payments.rupiah,
+                            ),
+                          ],
                         ),
-                      for (final m in data.payments)
-                        Padding(
-                          padding: const EdgeInsets.only(top: AppSpacing.sm),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(child: Text(m.name)),
-                                  Text(m.amount.format()),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              LinearProgressIndicator(
-                                value: payments.rupiah == 0
-                                    ? 0
-                                    : m.amount.rupiah / payments.rupiah,
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -249,6 +248,32 @@ class _Body extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Use full-width cards on a phone, and equal columns on a wide dashboard.
+class _Columns extends StatelessWidget {
+  const new({required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      const gap = 14.0;
+      final count = children.length;
+      final width = constraints.maxWidth;
+      final itemWidth = width >= (count == 3 ? 680 : 620)
+          ? (width - gap * (count - 1)) / count
+          : width;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final child in children)
+            SizedBox(width: itemWidth, child: child),
+        ],
+      );
+    },
+  );
 }
 
 class _Flag extends StatelessWidget {

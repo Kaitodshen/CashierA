@@ -1,5 +1,7 @@
 {
   "SUPABASE_URL": "https://<project-ref>.supabase.co",
   "SUPABASE_ANON_KEY": "<publishable anon key>",
+  "TURNSTILE_SITE_KEY": "",
+  "TURNSTILE_BASE_URL": "",
   "PAYMENT_GATEWAY": "midtrans"
 }

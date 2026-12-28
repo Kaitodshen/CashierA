@@ -1,3 +1,4 @@
+import 'package:cashiera/app/access.dart';
 import 'package:cashiera/app/app_mode.dart';
 import 'package:cashiera/core/auth/models.dart';
 import 'package:cashiera/core/auth/pairing_code.dart';
@@ -7,12 +8,14 @@ import 'package:cashiera/core/sync/sync_engine.dart';
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 part 'session_controller.g.dart';
 
 @immutable
 class SessionState {
-  const new(this.mode, {this.device, this.store, this.staff});
+  const new(this.mode, {this.device, this.store, this.staff, this.principal});
+  final Principal? principal;
 
   final AppMode mode;
   final LocalDeviceRow? device;
@@ -42,7 +45,11 @@ class SessionController extends _$SessionController {
       }
     }
     if (ref.read(backOfficeBackendProvider).hasStaffSession) {
-      return const SessionState(AppMode.backOffice);
+      try {
+        return await _admin();
+      } on Object {
+        return const SessionState(AppMode.signedOut);
+      }
     }
     return const SessionState(AppMode.signedOut);
   }
@@ -51,13 +58,14 @@ class SessionController extends _$SessionController {
 
   /// Pairs this device as a terminal. Network calls happen first; local data
   /// is written only when all of them succeeded.
-  Future<PairedDevice> pair(String rawCode) async {
+  Future<PairedDevice> pair(String rawCode, {String? captchaToken}) async {
     final code = normalizePairingCode(rawCode);
     final backend = ref.read(terminalBackendProvider);
     final info = await PackageInfo.fromPlatform();
     final device = await backend.pair(
       code,
-      platform: defaultTargetPlatform.name,
+      platform: defaultTargetPlatform.name.toLowerCase(),
+      captchaToken: captchaToken,
       appVersion: info.version,
     );
     try {
@@ -90,7 +98,22 @@ class SessionController extends _$SessionController {
   /// Downloads the latest staff list and PIN hashes.
   Future<void> refreshRoster() async {
     try {
+      final id = _current?.device?.deviceId;
+      if (id == null) return;
       final roster = await ref.read(terminalBackendProvider).fetchRoster();
+      if (!ref.mounted || _current?.device?.deviceId != id) return;
+      final staff = _current?.staff;
+      if (staff != null &&
+          !roster.any(
+            (s) =>
+                s.isActive &&
+                s.employeeId == staff.employeeId &&
+                s.roleCode == staff.roleCode &&
+                s.pinHash == staff.pinHash &&
+                setEquals(s.permissions, staff.permissions),
+          )) {
+        lock();
+      }
       await ref.read(terminalRepositoryProvider).replaceRoster(roster);
     } on BackendException catch (e) {
       if (revocationErrorCodes.contains(e.code)) {
@@ -106,6 +129,7 @@ class SessionController extends _$SessionController {
   Future<void> handleRevoked() async {
     final current = _current;
     if (current == null || !isTerminalMode(current.mode)) return;
+    state = const AsyncData(SessionState(AppMode.starting));
     await ref.read(terminalRepositoryProvider).unpair();
     try {
       await ref.read(terminalBackendProvider).signOut();
@@ -140,15 +164,86 @@ class SessionController extends _$SessionController {
     );
   }
 
-  Future<void> signIn({required String email, required String password}) async {
+  Future<SessionState> _admin() async {
+    final auth = ref.read(supabaseClientProvider).auth;
+    final level = auth.mfa.getAuthenticatorAssuranceLevel();
+    if (level.nextLevel == AuthenticatorAssuranceLevels.aal2 &&
+        level.currentLevel != AuthenticatorAssuranceLevels.aal2) {
+      throw const BackendException(
+        'mfa',
+        'Verifikasi kode aplikasi autentikator.',
+      );
+    }
+    final p = await ref.read(backOfficeBackendProvider).currentPrincipal();
+    // current_principal may still list archived branches. RLS limits this
+    // query to visible stores and listStores asks for active branches only.
+    final active =
+        validAdmin(p) &&
+        (p.roleCode == 'owner' ||
+            (await ref.read(backOfficeBackendProvider).listStores()).any(
+              (s) => p.storeIds.contains(s.id),
+            ));
+    if (!active) {
+      throw const BackendException(
+        'not_staff',
+        'Akun belum memiliki akses toko aktif.',
+      );
+    }
+    return SessionState(AppMode.backOffice, principal: p);
+  }
+
+  Future<void> checkAdmin() async {
+    final previous = _current;
+    if (previous?.mode != AppMode.backOffice) return;
+    try {
+      final next = await _admin();
+      if (!ref.mounted || !identical(previous, _current)) return;
+      final p = previous!.principal!;
+      final n = next.principal!;
+      if (p.employeeId != n.employeeId ||
+          p.roleCode != n.roleCode ||
+          !setEquals(p.permissions, n.permissions) ||
+          !listEquals(p.storeIds, n.storeIds)) {
+        await signOut();
+      }
+    } on Object {
+      if (ref.mounted && identical(previous, _current)) {
+        await signOut();
+      }
+    }
+  }
+
+  Future<void> signIn({
+    required String email,
+    required String password,
+    String? captchaToken,
+  }) async {
     await ref
         .read(backOfficeBackendProvider)
-        .signIn(email: email.trim(), password: password);
-    state = const AsyncData(SessionState(AppMode.backOffice));
+        .signIn(
+          email: email.trim(),
+          password: password,
+          captchaToken: captchaToken,
+        );
+    await finishLogin();
+  }
+
+  Future<void> finishLogin() async {
+    try {
+      final next = await _admin();
+      if (ref.mounted) state = AsyncData(next);
+    } on BackendException catch (e) {
+      if (e.code != 'mfa') await signOut();
+      rethrow;
+    }
   }
 
   Future<void> signOut() async {
-    await ref.read(backOfficeBackendProvider).signOut();
     state = const AsyncData(SessionState(AppMode.signedOut));
+    try {
+      await ref.read(backOfficeBackendProvider).signOut();
+    } on BackendException {
+      // The backend wraps auth errors. Keep the local session locked.
+    }
   }
 }

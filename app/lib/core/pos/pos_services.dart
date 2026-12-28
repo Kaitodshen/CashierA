@@ -232,6 +232,9 @@ class OrderService {
     required Bill bill,
     required SaleContext ctx,
   }) async {
+    if (!ctx.staff.can('pos.sell')) {
+      throw const PosPermissionException('pos.sell');
+    }
     if (cart.isEmpty) throw const PosStateException('empty');
     _checkDiscounts(cart, bill, ctx);
     return await _db.transaction(() async {
@@ -275,6 +278,9 @@ class OrderService {
     required Settlement settlement,
     required SaleContext ctx,
   }) async {
+    if (!ctx.staff.can('pos.sell')) {
+      throw const PosPermissionException('pos.sell');
+    }
     if (cart.isEmpty) throw const PosStateException('empty');
     if (ctx.shiftId == null) throw const PosStateException('shift_required');
     if (!settlement.isComplete) throw const PosStateException('not_paid');

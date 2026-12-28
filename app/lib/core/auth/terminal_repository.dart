@@ -32,6 +32,7 @@ class TerminalRepository {
         previous != null &&
         previous.deviceId == device.deviceId &&
         previous.storeId == device.storeId;
+    if (!sameDevice) await _archiveOutstanding();
     await _db.clearTerminalData(
       clearOutbox: !sameDevice,
       clearCounters: !sameDevice,
@@ -111,5 +112,24 @@ class TerminalRepository {
           .watch()
           .map((rows) => rows.map(StaffMember.fromRow).toList());
 
-  Future<void> unpair() => _db.clearTerminalData();
+  // Kept outside the live queue: a replacement terminal never replays
+  // another device's sales. A manager can reconcile by original client UUID.
+  Future<void> _archiveOutstanding() async {
+    await _db.customStatement('''
+      CREATE TABLE IF NOT EXISTS sync_recovery (
+      client_uuid TEXT PRIMARY KEY, device_id TEXT, store_id TEXT,
+      entity TEXT NOT NULL, action TEXT NOT NULL, payload TEXT NOT NULL,
+      created_at INTEGER NOT NULL, status TEXT NOT NULL,last_error TEXT)''');
+    await _db.customStatement('''
+      INSERT OR IGNORE INTO sync_recovery
+      SELECT q.client_uuid,d.device_id,d.store_id,q.entity,q.action,
+             q.payload,q.created_at,q.status,q.last_error
+      FROM sync_queue q LEFT JOIN local_device d ON 1=1
+      WHERE q.status <> 'DONE' ''');
+  }
+
+  Future<void> unpair() => _db.transaction(() async {
+    await _archiveOutstanding();
+    await _db.clearTerminalData(clearOutbox: true, clearCounters: true);
+  });
 }

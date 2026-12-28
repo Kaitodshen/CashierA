@@ -9,6 +9,7 @@ abstract interface class TerminalBackend {
     String code, {
     required String platform,
     required String appVersion,
+    String? captchaToken,
   });
 
   /// Staff of this terminal's store, with PIN hashes (`device_staff()`).
@@ -32,19 +33,20 @@ class SupabaseTerminalBackend implements TerminalBackend {
     String code, {
     required String platform,
     required String appVersion,
+    String? captchaToken,
   }) => _guard(() async {
     final auth = _client.auth;
     final user = auth.currentUser;
     final reusedAnonymous = user != null && user.isAnonymous;
     if (!reusedAnonymous) {
       if (user != null) await auth.signOut();
-      await auth.signInAnonymously();
+      await auth.signInAnonymously(captchaToken: captchaToken);
     }
     Future<dynamic> callPair() => _client.rpc<dynamic>(
       'pair_device',
       params: {
         'p_code': code,
-        'p_platform': platform,
+        'p_platform': platform.toLowerCase(),
         'p_app_version': appVersion,
       },
     );
@@ -58,7 +60,7 @@ class SupabaseTerminalBackend implements TerminalBackend {
       if (reusedAnonymous &&
           BackendException.fromMessage(e.message).code == 'already_paired') {
         await auth.signOut();
-        await auth.signInAnonymously();
+        await auth.signInAnonymously(captchaToken: captchaToken);
         result = await callPair();
       } else {
         rethrow;

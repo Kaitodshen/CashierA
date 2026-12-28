@@ -40,6 +40,20 @@ void main() {
     () => PinVerifier(db, check: fakeCheck).verify('eko', pin),
   );
 
+  test('expired offline staff must refresh before entering PIN', () async {
+    final now = DateTime.utc(2026, 11, 8);
+    await withClock(Clock.fixed(now), () => repo.replaceRoster([eko]));
+    final result = await withClock(
+      Clock.fixed(now.add(const Duration(hours: 24))),
+      () => PinVerifier(
+        db,
+        check: fakeCheck,
+        maxRosterAge: const Duration(hours: 24),
+      ).verify('eko', '482913'),
+    );
+    expect(result, isA<PinExpired>());
+  });
+
   test('a pgcrypto bcrypt hash verifies offline', () async {
     expect(await PinVerifier.bcryptCheck('482913', pgcryptoHash), isTrue);
     expect(await PinVerifier.bcryptCheck('482914', pgcryptoHash), isFalse);
@@ -212,5 +226,11 @@ void main() {
     );
     expect(await db.select(db.syncQueue).get(), isEmpty);
     expect(await db.select(db.localCounters).get(), isEmpty);
+    final saved = await db
+        .customSelect('SELECT * FROM sync_recovery')
+        .getSingle();
+    expect(saved.read<String>('store_id'), 'store-a');
+    expect(saved.read<String>('device_id'), 'dev-a');
+    expect(saved.read<String>('client_uuid'), 'q-store-a');
   });
 }

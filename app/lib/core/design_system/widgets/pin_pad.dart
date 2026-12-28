@@ -166,7 +166,7 @@ class _KeyRow extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: children,
+        children: [for (final key in children) Flexible(child: key)],
       ),
     );
   }
@@ -196,6 +196,9 @@ class _PadKey extends StatelessWidget {
                     foregroundColor: Theme.of(context).colorScheme.onSurface,
                   ))
             .copyWith(
+              padding: const WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 4),
+              ),
               minimumSize: const WidgetStatePropertyAll(Size(80, 64)),
               textStyle: const WidgetStatePropertyAll(
                 TextStyle(
