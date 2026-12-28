@@ -26,6 +26,8 @@ bool canOpenAdmin(Principal p, String location) {
       inventory || can('reports.view') || can('inventory.adjust'),
     AppRoutes.adminPromotions || AppRoutes.adminVouchers => can('promo.manage'),
     AppRoutes.adminSettings || AppRoutes.adminTables => can('settings.manage'),
+    AppRoutes.adminStores => can('settings.manage') || can('employee.manage'),
+    AppRoutes.adminStaff => can('employee.manage'),
     AppRoutes.adminCustomers =>
       can('customer.manage') || can('kasbon.manage') || can('loyalty.adjust'),
     AppRoutes.adminKasbon => can('kasbon.manage'),

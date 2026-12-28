@@ -18,9 +18,12 @@ import 'package:cashiera/features/back_office/presentation/products_screen.dart'
 import 'package:cashiera/features/back_office/presentation/promotion_editor_screen.dart';
 import 'package:cashiera/features/back_office/presentation/promotions_screen.dart';
 import 'package:cashiera/features/back_office/presentation/purchase_orders_screen.dart';
+import 'package:cashiera/features/back_office/presentation/set_password_screen.dart';
 import 'package:cashiera/features/back_office/presentation/sign_in_screen.dart';
+import 'package:cashiera/features/back_office/presentation/staff_admin_screen.dart';
 import 'package:cashiera/features/back_office/presentation/stock_screen.dart';
 import 'package:cashiera/features/back_office/presentation/store_settings_screen.dart';
+import 'package:cashiera/features/back_office/presentation/stores_admin_screen.dart';
 import 'package:cashiera/features/back_office/presentation/suppliers_screen.dart';
 import 'package:cashiera/features/back_office/presentation/transfers_screen.dart';
 import 'package:cashiera/features/back_office/presentation/vouchers_screen.dart';
@@ -182,6 +185,14 @@ GoRouter router(Ref ref) {
         ],
       ),
       GoRoute(
+        path: AppRoutes.adminSetPassword,
+        // The invitation link carries the token in the query, before the
+        // hash route: /?token_hash=…&type=invite#/admin/set-password.
+        builder: (_, _) => SetPasswordScreen(
+          tokenHash: Uri.base.queryParameters['token_hash'],
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.adminSignIn,
         builder: (_, _) => const SignInScreen(),
       ),
@@ -304,6 +315,14 @@ GoRouter router(Ref ref) {
           GoRoute(
             path: AppRoutes.adminTables,
             builder: (_, _) => const DiningTablesScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.adminStores,
+            builder: (_, _) => const StoresAdminScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.adminStaff,
+            builder: (_, _) => const StaffAdminScreen(),
           ),
         ],
       ),

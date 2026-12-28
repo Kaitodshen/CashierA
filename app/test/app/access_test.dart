@@ -44,11 +44,25 @@ void main() {
     expect(canOpenAdmin(staff, AppRoutes.adminStock), isTrue);
     expect(canOpenAdmin(staff, AppRoutes.adminAudit), isFalse);
     expect(canOpenAdmin(staff, AppRoutes.adminSettings), isFalse);
+    expect(canOpenAdmin(staff, AppRoutes.adminStaff), isFalse);
+    expect(canOpenAdmin(staff, AppRoutes.adminStores), isFalse);
     expect(canOpenAdmin(staff, AppRoutes.adminCustomer('2')), isFalse);
     expect(
       validAdmin(const Principal(kind: 'employee', employeeId: '1')),
       isFalse,
     );
     expect(validAdmin(const Principal(kind: 'none')), isFalse);
+  });
+  test('staff management survives the admin permission guard', () {
+    const manager = Principal(
+      kind: 'employee',
+      employeeId: '2',
+      roleCode: 'manager',
+      permissions: {'employee.manage'},
+      storeIds: ['1'],
+    );
+    expect(canOpenAdmin(manager, AppRoutes.adminStaff), isTrue);
+    expect(canOpenAdmin(manager, AppRoutes.adminStores), isTrue);
+    expect(canOpenAdmin(manager, AppRoutes.adminSettings), isFalse);
   });
 }
