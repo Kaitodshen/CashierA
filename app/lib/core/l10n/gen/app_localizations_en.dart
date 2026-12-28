@@ -3390,20 +3390,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shellSearchHint => 'Scan barcode or search SKU / item';
 
   @override
-  String get sellItemsTitle => 'Merchandise items';
-
-  @override
   String sellItemsCount(int count) {
     return '$count items';
+  }
+
+  @override
+  String sellStockLow(String qty) {
+    return '$qty left';
   }
 
   @override
   String sellStockBadge(String qty) {
     return '$qty in stock';
   }
-
-  @override
-  String get sellPriceLabel => 'Price';
 
   @override
   String get sellAddTooltip => 'Add to bill';
@@ -3535,7 +3534,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsVisualEffectsHint =>
-      'Frosted blur on the top bar and dialogs. Turn off on slow tablets.';
+      'Blurs the page behind dialogs. Turn off on slow tablets.';
 
   @override
   String settingsPaper(int mm) {
@@ -3583,4 +3582,128 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adminColUsed => 'Used';
+
+  @override
+  String get navHeld => 'Held orders';
+
+  @override
+  String get navHeldShort => 'Held';
+
+  @override
+  String get navHistory => 'Transaction history';
+
+  @override
+  String get navHistoryShort => 'History';
+
+  @override
+  String get railShift => 'Shift';
+
+  @override
+  String get railStock => 'Stock';
+
+  @override
+  String get sellSortName => 'Name (A–Z)';
+
+  @override
+  String get sellSortStock => 'Most stock';
+
+  @override
+  String get sellSortPriceDesc => 'Highest price';
+
+  @override
+  String get sellSortPriceAsc => 'Lowest price';
+
+  @override
+  String get sellSort => 'Sort';
+
+  @override
+  String get sellViewLarge => 'Large cards';
+
+  @override
+  String get sellViewSmall => 'Small cards';
+
+  @override
+  String get sellViewList => 'List';
+
+  @override
+  String get cartPickCustomer => 'Choose customer (optional)';
+
+  @override
+  String get cartNoteHint => 'Add a note to this order';
+
+  @override
+  String get cartCashReceived => 'Cash received';
+
+  @override
+  String get cartCashHint => 'Enter the cash amount';
+
+  @override
+  String get cartEmptyTitle => 'Ready for the next customer';
+
+  @override
+  String get backToRegister => 'Back to register';
+
+  @override
+  String get heldSubtitle => 'Resume or cancel held orders.';
+
+  @override
+  String get heldResume => 'Resume';
+
+  @override
+  String get historySubtitle => 'Today\'s transactions on this register.';
+
+  @override
+  String get historyAverage => 'Average';
+
+  @override
+  String get historyTotal => 'Total sales';
+
+  @override
+  String get historySearch => 'Search number or customer';
+
+  @override
+  String get historyPick => 'Choose a transaction on the left';
+
+  @override
+  String get historyPayment => 'Payment';
+
+  @override
+  String get historyDetail => 'Receipt, void & refund';
+
+  @override
+  String get shiftReconcile => 'Reconcile & close shift';
+
+  @override
+  String get shiftCashSales => 'Cash in and out';
+
+  @override
+  String get stockSubtitle =>
+      'Watch low stock and adjust it right from the register.';
+
+  @override
+  String get stockTotalSku => 'Total SKUs';
+
+  @override
+  String get stockTotalUnits => 'Total units';
+
+  @override
+  String get stockLowCount => 'Low stock';
+
+  @override
+  String get languageSwitch => 'Switch language';
+
+  @override
+  String cartChangeDue(String amount) {
+    return 'Change: $amount';
+  }
+
+  @override
+  String cartShort(String amount) {
+    return 'Short: $amount';
+  }
+
+  @override
+  String cartDiscountPercent(String value) {
+    return 'Discount $value';
+  }
 }

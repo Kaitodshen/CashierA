@@ -1,7 +1,8 @@
 import 'package:cashiera/core/design_system/tokens.dart';
 import 'package:flutter/material.dart';
 
-/// The rose gradient action button with a soft glow (Pay, Save, Add).
+/// The main action of a screen. With [pay] it is larger and set in the
+/// headline font: the button that takes the money.
 class PrimaryButton extends StatelessWidget {
   const new({
     required this.label,
@@ -9,12 +10,14 @@ class PrimaryButton extends StatelessWidget {
     this.icon,
     this.shortcut,
     this.expand = false,
+    this.pay = false,
     super.key,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final IconData? icon;
+  final bool pay;
 
   /// A keyboard hint shown on the right, e.g. `F12`.
   final String? shortcut;
@@ -25,25 +28,27 @@ class PrimaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
-    final shape = BorderRadius.circular(AppRadius.control);
+    final shape = BorderRadius.circular(AppRadius.pill);
+    const color = AppColors.white;
     final content = Row(
       mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
         if (icon != null) ...[
-          Icon(icon, size: 20, color: AppColors.white),
+          Icon(icon, size: 20, color: color),
           const SizedBox(width: AppSpacing.sm),
         ],
         Flexible(
-          fit: expand ? FlexFit.tight : FlexFit.loose,
+          fit: expand && shortcut != null ? FlexFit.tight : FlexFit.loose,
           child: Text(
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontFamily: AppFonts.label,
+            style: TextStyle(
+              fontFamily: pay ? AppFonts.headline : AppFonts.label,
               fontWeight: FontWeight.w600,
-              fontSize: 15,
-              color: AppColors.white,
+              fontSize: pay ? 18 : 15,
+              color: color,
             ),
           ),
         ),
@@ -51,7 +56,7 @@ class PrimaryButton extends StatelessWidget {
           const SizedBox(width: AppSpacing.md),
           DecoratedBox(
             decoration: BoxDecoration(
-              color: AppColors.white.withValues(alpha: 0.2),
+              color: color.withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(AppRadius.small - 2),
             ),
             child: Padding(
@@ -61,8 +66,8 @@ class PrimaryButton extends StatelessWidget {
                 style: const TextStyle(
                   fontFamily: AppFonts.label,
                   fontWeight: FontWeight.w700,
-                  fontSize: 11,
-                  color: AppColors.white,
+                  fontSize: 12,
+                  color: color,
                 ),
               ),
             ),
@@ -76,18 +81,7 @@ class PrimaryButton extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: shape,
-          gradient: const LinearGradient(
-            colors: [AppColors.primary, AppColors.primaryPressed],
-          ),
-          boxShadow: enabled
-              ? [
-                  BoxShadow(
-                    color: AppColors.primary.withValues(alpha: 0.3),
-                    blurRadius: 16,
-                    offset: const Offset(0, 6),
-                  ),
-                ]
-              : null,
+          color: AppColors.primary,
         ),
         child: Material(
           type: MaterialType.transparency,
@@ -111,7 +105,7 @@ class PrimaryButton extends StatelessWidget {
   }
 }
 
-/// The white glass button for secondary actions (Export, Hold, Note).
+/// The outlined button for secondary actions (Export, Hold, Note).
 class SecondaryButton extends StatelessWidget {
   const new({
     required this.label,

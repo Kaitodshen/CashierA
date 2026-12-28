@@ -10,7 +10,10 @@ import 'package:go_router/go_router.dart';
 /// Watching the scheduler here keeps the outbox draining on every terminal
 /// screen, locked or not.
 class TerminalStatusChip extends ConsumerWidget {
-  const new({super.key});
+  const new({this.short = false, super.key});
+
+  /// Only the dot and the number waiting, next to a search field on a phone.
+  final bool short;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -24,6 +27,7 @@ class TerminalStatusChip extends ConsumerWidget {
     return SyncStatusChip(
       online: online,
       pending: pending,
+      short: short,
       onTap: unlocked ? () => context.go(AppRoutes.sync) : null,
     );
   }

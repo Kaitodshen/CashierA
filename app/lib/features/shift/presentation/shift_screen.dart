@@ -241,6 +241,23 @@ class _ShiftScreenState extends ConsumerState<ShiftScreen> {
             ),
           );
 
+    final cashActions = [
+      if (open != null && (staff?.can('shift.cash_movement') ?? false)) ...[
+        SecondaryButton(
+          key: const Key('shift-cash-in'),
+          icon: Icons.south_west,
+          label: l10n.shiftCashIn,
+          onPressed: _busy ? null : () => _movement(open, isIn: true),
+        ),
+        SecondaryButton(
+          key: const Key('shift-cash-out'),
+          icon: Icons.north_east,
+          label: l10n.shiftCashOut,
+          onPressed: _busy ? null : () => _movement(open, isIn: false),
+        ),
+      ],
+    ];
+
     // The shell's top bar holds the title; this is the dashboard.
     return Scaffold(
       body: Align(
@@ -284,7 +301,7 @@ class _ShiftScreenState extends ConsumerState<ShiftScreen> {
                             open.openedByName,
                           ),
                           style: const TextStyle(
-                            color: AppColors.primaryPressed,
+                            color: AppColors.primary,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -292,24 +309,6 @@ class _ShiftScreenState extends ConsumerState<ShiftScreen> {
                     ],
                   ),
                   actions: [
-                    if (staff?.can('shift.cash_movement') ?? false) ...[
-                      SecondaryButton(
-                        key: const Key('shift-cash-in'),
-                        icon: Icons.south_west,
-                        label: l10n.shiftCashIn,
-                        onPressed: _busy
-                            ? null
-                            : () => _movement(open, isIn: true),
-                      ),
-                      SecondaryButton(
-                        key: const Key('shift-cash-out'),
-                        icon: Icons.north_east,
-                        label: l10n.shiftCashOut,
-                        onPressed: _busy
-                            ? null
-                            : () => _movement(open, isIn: false),
-                      ),
-                    ],
                     SecondaryButton(
                       key: const Key('shift-drawer'),
                       icon: Icons.inbox_outlined,
@@ -325,13 +324,6 @@ class _ShiftScreenState extends ConsumerState<ShiftScreen> {
                           : () =>
                                 printShiftReport(context, ref, report, config),
                     ),
-                    if (staff?.can('shift.manage') ?? false)
-                      PrimaryButton(
-                        key: const Key('shift-close'),
-                        icon: Icons.lock_outline,
-                        label: l10n.shiftClose,
-                        onPressed: () => context.go(AppRoutes.shiftClose),
-                      ),
                   ],
                 ),
                 const SizedBox(height: AppSpacing.lg),
@@ -339,24 +331,36 @@ class _ShiftScreenState extends ConsumerState<ShiftScreen> {
                 const SizedBox(height: AppSpacing.lg),
                 LayoutBuilder(
                   builder: (context, c) {
-                    final recentCard = RecentOrdersCard(shiftId: open.id);
-                    final payments = PaymentBreakdownCard(report: report);
+                    const gap = SizedBox(height: AppSpacing.lg);
+                    final reconcile = _ReconcileCard(
+                      report: report,
+                      canClose: staff?.can('shift.manage') ?? false,
+                    );
+                    final left = [
+                      PaymentBreakdownCard(report: report),
+                      gap,
+                      _Movements(shiftId: open.id, actions: cashActions),
+                      gap,
+                      RecentOrdersCard(shiftId: open.id),
+                    ];
                     if (c.maxWidth < 900) {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          recentCard,
-                          const SizedBox(height: AppSpacing.lg),
-                          payments,
-                        ],
+                        children: [reconcile, gap, ...left],
                       );
                     }
                     return Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(flex: 3, child: recentCard),
+                        Expanded(
+                          flex: 7,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: left,
+                          ),
+                        ),
                         const SizedBox(width: AppSpacing.lg),
-                        Expanded(flex: 2, child: payments),
+                        Expanded(flex: 5, child: reconcile),
                       ],
                     );
                   },
@@ -370,8 +374,6 @@ class _ShiftScreenState extends ConsumerState<ShiftScreen> {
                       utcOffsetMinutes: config.utcOffsetMinutes,
                     ),
                   ),
-                const SizedBox(height: AppSpacing.lg),
-                _Movements(shiftId: open.id),
               ],
               if (history != null) ...[
                 const SizedBox(height: AppSpacing.lg),
@@ -385,9 +387,107 @@ class _ShiftScreenState extends ConsumerState<ShiftScreen> {
   }
 }
 
+/// The drawer: opening cash, what came in and out, what should be there, and
+/// the way to count it and close.
+class _ReconcileCard extends StatelessWidget {
+  const new({required this.report, required this.canClose});
+
+  final ShiftReport? report;
+  final bool canClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final text = Theme.of(context).textTheme;
+    final n = report == null ? null : overviewNumbers(report!);
+    final opening = n?.openingCash ?? Money.zero;
+    final expected = n?.expectedCash ?? Money.zero;
+    Widget row(String label, Money value) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: text.bodyMedium?.copyWith(color: AppColors.textMuted),
+            ),
+          ),
+          Text(value.format(), style: AppTypography.mono),
+        ],
+      ),
+    );
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.lock_clock_outlined,
+                size: 20,
+                color: AppColors.primary,
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(l10n.shiftReconcile, style: text.titleMedium),
+              ),
+            ],
+          ),
+          const Divider(height: AppSpacing.xl),
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: AppColors.panel,
+              borderRadius: BorderRadius.circular(AppRadius.control),
+            ),
+            child: Column(
+              children: [
+                row(l10n.shiftOpeningCash, opening),
+                row(
+                  l10n.shiftCashSales,
+                  Money(expected.rupiah - opening.rupiah),
+                ),
+                const Divider(),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        l10n.overviewCashInDrawer,
+                        style: text.titleMedium,
+                      ),
+                    ),
+                    Text(
+                      expected.format(),
+                      style: text.headlineSmall?.copyWith(
+                        color: AppColors.primary,
+                        fontFeatures: AppTypography.tabular,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (canClose) ...[
+            const SizedBox(height: AppSpacing.lg),
+            PrimaryButton(
+              key: const Key('shift-close'),
+              icon: Icons.task_alt,
+              label: l10n.shiftClose,
+              expand: true,
+              onPressed: () => context.go(AppRoutes.shiftClose),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _Movements extends ConsumerWidget {
-  const new({required this.shiftId});
+  const new({required this.shiftId, required this.actions});
   final String shiftId;
+  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -407,6 +507,15 @@ class _Movements extends ConsumerWidget {
               style: Theme.of(context).textTheme.titleMedium
                   ?.copyWith(fontWeight: FontWeight.w700),
             ),
+            if (actions.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.md),
+                child: Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: actions,
+                ),
+              ),
             if (moves.isEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.sm),

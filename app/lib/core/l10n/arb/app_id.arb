@@ -2441,12 +2441,19 @@
   "shellExpand": "Lebarkan menu",
   "shellMore": "Lainnya",
   "shellSearchHint": "Pindai barcode atau cari SKU / barang",
-  "sellItemsTitle": "Barang dagangan",
   "sellItemsCount": "{count} barang",
   "@sellItemsCount": {
     "placeholders": {
       "count": {
         "type": "int"
+      }
+    }
+  },
+  "sellStockLow": "Sisa {qty}",
+  "@sellStockLow": {
+    "placeholders": {
+      "qty": {
+        "type": "String"
       }
     }
   },
@@ -2458,7 +2465,6 @@
       }
     }
   },
-  "sellPriceLabel": "Harga",
   "sellAddTooltip": "Tambah ke tagihan",
   "cartTitle": "Tiket aktif",
   "cartWalkIn": "Pelanggan umum",
@@ -2530,7 +2536,7 @@
   "settingsTerminal": "Terminal & sinkronisasi",
   "settingsOpenSync": "Buka sinkronisasi",
   "settingsVisualEffects": "Efek visual",
-  "settingsVisualEffectsHint": "Blur kaca di bar atas dan dialog. Matikan di tablet yang lambat.",
+  "settingsVisualEffectsHint": "Halaman di belakang dialog dibuat buram. Matikan di tablet yang lambat.",
   "settingsPaper": "Kertas struk {mm} mm",
   "@settingsPaper": {
     "placeholders": {
@@ -2552,5 +2558,65 @@
   "adminColOnHand": "Stok",
   "adminColReorder": "Stok minimum",
   "productSectionBasics": "Data produk",
-  "adminColUsed": "Dipakai"
+  "adminColUsed": "Dipakai",
+  "navHeld": "Pesanan ditahan",
+  "navHeldShort": "Tahan",
+  "navHistory": "Riwayat transaksi",
+  "navHistoryShort": "Riwayat",
+  "railShift": "Shift",
+  "railStock": "Stok",
+  "sellSortName": "Nama (A–Z)",
+  "sellSortStock": "Stok terbanyak",
+  "sellSortPriceDesc": "Harga tertinggi",
+  "sellSortPriceAsc": "Harga terendah",
+  "sellSort": "Urutkan",
+  "sellViewLarge": "Kartu besar",
+  "sellViewSmall": "Kartu kecil",
+  "sellViewList": "Daftar",
+  "cartPickCustomer": "Pilih pelanggan (opsional)",
+  "cartNoteHint": "Tambah catatan untuk pesanan ini",
+  "cartCashReceived": "Uang diterima",
+  "cartCashHint": "Masukkan nominal tunai",
+  "cartEmptyTitle": "Siap untuk pelanggan berikutnya",
+  "backToRegister": "Kembali ke kasir",
+  "heldSubtitle": "Lanjutkan atau batalkan pesanan yang ditahan.",
+  "heldResume": "Lanjutkan",
+  "historySubtitle": "Transaksi hari ini di kasir ini.",
+  "historyAverage": "Rata-rata",
+  "historyTotal": "Total omzet",
+  "historySearch": "Cari nomor atau pelanggan",
+  "historyPick": "Pilih transaksi di sebelah kiri",
+  "historyPayment": "Metode bayar",
+  "historyDetail": "Struk, batal & refund",
+  "shiftReconcile": "Rekap & tutup shift",
+  "shiftCashSales": "Tunai masuk dan keluar",
+  "stockSubtitle": "Pantau stok menipis dan sesuaikan stok langsung dari kasir.",
+  "stockTotalSku": "Total SKU",
+  "stockTotalUnits": "Total unit",
+  "stockLowCount": "Stok menipis",
+  "languageSwitch": "Ganti bahasa",
+  "cartChangeDue": "Kembalian: {amount}",
+  "@cartChangeDue": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "cartShort": "Kurang: {amount}",
+  "@cartShort": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "cartDiscountPercent": "Diskon {value}",
+  "@cartDiscountPercent": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  }
 }

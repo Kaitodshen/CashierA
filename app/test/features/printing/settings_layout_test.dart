@@ -7,10 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/till_harness.dart';
 
 void main() {
-  testWidgets('visual effects off is stored and removes the blur', (t) async {
+  testWidgets('visual effects off is stored', (t) async {
     final (db, c) = await openTill(t, const Size(1280, 1000));
     await go(t, c, AppRoutes.printer);
-    expect(find.byType(BackdropFilter), findsWidgets);
 
     await t.ensureVisible(find.byKey(const Key('settings-visual-effects')));
     await tapKey(t, 'settings-visual-effects');
@@ -21,7 +20,6 @@ void main() {
             )..where((r) => r.name.equals(VisualEffectsRepository.counterName)))
             .getSingle();
     expect(stored.value, 0);
-    expect(find.byType(BackdropFilter), findsNothing);
     await finish(t);
   });
 

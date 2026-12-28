@@ -39,6 +39,9 @@ class SearchScanField extends StatelessWidget {
           hintText: hint,
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          border: _pill(AppColors.hairline),
+          enabledBorder: _pill(AppColors.hairline),
+          focusedBorder: _pill(AppColors.primary),
           prefixIcon: const Icon(Icons.search, color: AppColors.textMuted),
           suffixIcon: Row(
             mainAxisSize: MainAxisSize.min,
@@ -49,16 +52,22 @@ class SearchScanField extends StatelessWidget {
                   child: Text(
                     shortcut!,
                     style: const TextStyle(
-                      fontFamily: AppFonts.label,
-                      fontWeight: FontWeight.w700,
+                      fontFamily: AppFonts.mono,
+                      fontWeight: FontWeight.w500,
                       fontSize: 12,
                       color: AppColors.textMuted,
                     ),
                   ),
                 ),
-              const Padding(
-                padding: EdgeInsets.only(right: AppSpacing.md),
-                child: Icon(
+              Container(
+                width: 40,
+                height: 40,
+                margin: const EdgeInsets.only(right: AppSpacing.xs),
+                decoration: const BoxDecoration(
+                  color: AppColors.panel,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
                   Icons.qr_code_scanner,
                   color: AppColors.primary,
                   size: 20,
@@ -72,7 +81,12 @@ class SearchScanField extends StatelessWidget {
   }
 }
 
-/// Horizontally scrolling pill chips: category filters and page tabs.
+OutlineInputBorder _pill(Color color) => OutlineInputBorder(
+  borderRadius: BorderRadius.circular(AppRadius.pill),
+  borderSide: BorderSide(color: color),
+);
+
+/// Horizontally scrolling pills: category filters and page tabs.
 class ChipTabs<T> extends StatelessWidget {
   const new({
     required this.items,
@@ -93,7 +107,7 @@ class ChipTabs<T> extends StatelessWidget {
         children: [
           for (final (value, label) in items)
             Padding(
-              padding: const EdgeInsets.only(right: AppSpacing.sm),
+              padding: const EdgeInsets.only(right: AppSpacing.xs),
               child: ChoiceChip(
                 key: ValueKey('chip-$value'),
                 label: Text(label),
@@ -108,7 +122,7 @@ class ChipTabs<T> extends StatelessWidget {
   }
 }
 
-/// A glass track of segments, e.g. Today / Yesterday / This week.
+/// A track of segments, e.g. Today / Yesterday / This week.
 class SegmentedTabs<T> extends StatelessWidget {
   const new({
     required this.items,
@@ -126,9 +140,9 @@ class SegmentedTabs<T> extends StatelessWidget {
     final radius = BorderRadius.circular(AppRadius.pill);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.white.withValues(alpha: 0.5),
+        color: AppColors.panel,
         borderRadius: radius,
-        border: Border.all(color: AppColors.white.withValues(alpha: 0.7)),
+        border: Border.all(color: AppColors.hairline),
       ),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.xs),
@@ -161,17 +175,8 @@ class _Segment extends StatelessWidget {
     return AnimatedContainer(
       duration: AppMotion.fast,
       decoration: BoxDecoration(
-        color: selected ? AppColors.white : null,
+        color: selected ? AppColors.primary : null,
         borderRadius: radius,
-        boxShadow: selected
-            ? [
-                BoxShadow(
-                  color: AppColors.text.withValues(alpha: 0.08),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ]
-            : null,
       ),
       child: InkWell(
         borderRadius: radius,
@@ -187,7 +192,7 @@ class _Segment extends StatelessWidget {
                 style: TextStyle(
                   fontFamily: AppFonts.label,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected ? AppColors.text : AppColors.textMuted,
+                  color: selected ? AppColors.white : AppColors.textMuted,
                 ),
               ),
             ),

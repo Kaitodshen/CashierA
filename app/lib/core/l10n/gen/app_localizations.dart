@@ -5672,29 +5672,23 @@ abstract class AppLocalizations {
   /// **'Pindai barcode atau cari SKU / barang'**
   String get shellSearchHint;
 
-  /// No description provided for @sellItemsTitle.
-  ///
-  /// In id, this message translates to:
-  /// **'Barang dagangan'**
-  String get sellItemsTitle;
-
   /// No description provided for @sellItemsCount.
   ///
   /// In id, this message translates to:
   /// **'{count} barang'**
   String sellItemsCount(int count);
 
+  /// No description provided for @sellStockLow.
+  ///
+  /// In id, this message translates to:
+  /// **'Sisa {qty}'**
+  String sellStockLow(String qty);
+
   /// No description provided for @sellStockBadge.
   ///
   /// In id, this message translates to:
   /// **'Stok {qty}'**
   String sellStockBadge(String qty);
-
-  /// No description provided for @sellPriceLabel.
-  ///
-  /// In id, this message translates to:
-  /// **'Harga'**
-  String get sellPriceLabel;
 
   /// No description provided for @sellAddTooltip.
   ///
@@ -5939,7 +5933,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsVisualEffectsHint.
   ///
   /// In id, this message translates to:
-  /// **'Blur kaca di bar atas dan dialog. Matikan di tablet yang lambat.'**
+  /// **'Halaman di belakang dialog dibuat buram. Matikan di tablet yang lambat.'**
   String get settingsVisualEffectsHint;
 
   /// No description provided for @settingsPaper.
@@ -6031,6 +6025,240 @@ abstract class AppLocalizations {
   /// In id, this message translates to:
   /// **'Dipakai'**
   String get adminColUsed;
+
+  /// No description provided for @navHeld.
+  ///
+  /// In id, this message translates to:
+  /// **'Pesanan ditahan'**
+  String get navHeld;
+
+  /// No description provided for @navHeldShort.
+  ///
+  /// In id, this message translates to:
+  /// **'Tahan'**
+  String get navHeldShort;
+
+  /// No description provided for @navHistory.
+  ///
+  /// In id, this message translates to:
+  /// **'Riwayat transaksi'**
+  String get navHistory;
+
+  /// No description provided for @navHistoryShort.
+  ///
+  /// In id, this message translates to:
+  /// **'Riwayat'**
+  String get navHistoryShort;
+
+  /// No description provided for @railShift.
+  ///
+  /// In id, this message translates to:
+  /// **'Shift'**
+  String get railShift;
+
+  /// No description provided for @railStock.
+  ///
+  /// In id, this message translates to:
+  /// **'Stok'**
+  String get railStock;
+
+  /// No description provided for @sellSortName.
+  ///
+  /// In id, this message translates to:
+  /// **'Nama (A–Z)'**
+  String get sellSortName;
+
+  /// No description provided for @sellSortStock.
+  ///
+  /// In id, this message translates to:
+  /// **'Stok terbanyak'**
+  String get sellSortStock;
+
+  /// No description provided for @sellSortPriceDesc.
+  ///
+  /// In id, this message translates to:
+  /// **'Harga tertinggi'**
+  String get sellSortPriceDesc;
+
+  /// No description provided for @sellSortPriceAsc.
+  ///
+  /// In id, this message translates to:
+  /// **'Harga terendah'**
+  String get sellSortPriceAsc;
+
+  /// No description provided for @sellSort.
+  ///
+  /// In id, this message translates to:
+  /// **'Urutkan'**
+  String get sellSort;
+
+  /// No description provided for @sellViewLarge.
+  ///
+  /// In id, this message translates to:
+  /// **'Kartu besar'**
+  String get sellViewLarge;
+
+  /// No description provided for @sellViewSmall.
+  ///
+  /// In id, this message translates to:
+  /// **'Kartu kecil'**
+  String get sellViewSmall;
+
+  /// No description provided for @sellViewList.
+  ///
+  /// In id, this message translates to:
+  /// **'Daftar'**
+  String get sellViewList;
+
+  /// No description provided for @cartPickCustomer.
+  ///
+  /// In id, this message translates to:
+  /// **'Pilih pelanggan (opsional)'**
+  String get cartPickCustomer;
+
+  /// No description provided for @cartNoteHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Tambah catatan untuk pesanan ini'**
+  String get cartNoteHint;
+
+  /// No description provided for @cartCashReceived.
+  ///
+  /// In id, this message translates to:
+  /// **'Uang diterima'**
+  String get cartCashReceived;
+
+  /// No description provided for @cartCashHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Masukkan nominal tunai'**
+  String get cartCashHint;
+
+  /// No description provided for @cartEmptyTitle.
+  ///
+  /// In id, this message translates to:
+  /// **'Siap untuk pelanggan berikutnya'**
+  String get cartEmptyTitle;
+
+  /// No description provided for @backToRegister.
+  ///
+  /// In id, this message translates to:
+  /// **'Kembali ke kasir'**
+  String get backToRegister;
+
+  /// No description provided for @heldSubtitle.
+  ///
+  /// In id, this message translates to:
+  /// **'Lanjutkan atau batalkan pesanan yang ditahan.'**
+  String get heldSubtitle;
+
+  /// No description provided for @heldResume.
+  ///
+  /// In id, this message translates to:
+  /// **'Lanjutkan'**
+  String get heldResume;
+
+  /// No description provided for @historySubtitle.
+  ///
+  /// In id, this message translates to:
+  /// **'Transaksi hari ini di kasir ini.'**
+  String get historySubtitle;
+
+  /// No description provided for @historyAverage.
+  ///
+  /// In id, this message translates to:
+  /// **'Rata-rata'**
+  String get historyAverage;
+
+  /// No description provided for @historyTotal.
+  ///
+  /// In id, this message translates to:
+  /// **'Total omzet'**
+  String get historyTotal;
+
+  /// No description provided for @historySearch.
+  ///
+  /// In id, this message translates to:
+  /// **'Cari nomor atau pelanggan'**
+  String get historySearch;
+
+  /// No description provided for @historyPick.
+  ///
+  /// In id, this message translates to:
+  /// **'Pilih transaksi di sebelah kiri'**
+  String get historyPick;
+
+  /// No description provided for @historyPayment.
+  ///
+  /// In id, this message translates to:
+  /// **'Metode bayar'**
+  String get historyPayment;
+
+  /// No description provided for @historyDetail.
+  ///
+  /// In id, this message translates to:
+  /// **'Struk, batal & refund'**
+  String get historyDetail;
+
+  /// No description provided for @shiftReconcile.
+  ///
+  /// In id, this message translates to:
+  /// **'Rekap & tutup shift'**
+  String get shiftReconcile;
+
+  /// No description provided for @shiftCashSales.
+  ///
+  /// In id, this message translates to:
+  /// **'Tunai masuk dan keluar'**
+  String get shiftCashSales;
+
+  /// No description provided for @stockSubtitle.
+  ///
+  /// In id, this message translates to:
+  /// **'Pantau stok menipis dan sesuaikan stok langsung dari kasir.'**
+  String get stockSubtitle;
+
+  /// No description provided for @stockTotalSku.
+  ///
+  /// In id, this message translates to:
+  /// **'Total SKU'**
+  String get stockTotalSku;
+
+  /// No description provided for @stockTotalUnits.
+  ///
+  /// In id, this message translates to:
+  /// **'Total unit'**
+  String get stockTotalUnits;
+
+  /// No description provided for @stockLowCount.
+  ///
+  /// In id, this message translates to:
+  /// **'Stok menipis'**
+  String get stockLowCount;
+
+  /// No description provided for @languageSwitch.
+  ///
+  /// In id, this message translates to:
+  /// **'Ganti bahasa'**
+  String get languageSwitch;
+
+  /// No description provided for @cartChangeDue.
+  ///
+  /// In id, this message translates to:
+  /// **'Kembalian: {amount}'**
+  String cartChangeDue(String amount);
+
+  /// No description provided for @cartShort.
+  ///
+  /// In id, this message translates to:
+  /// **'Kurang: {amount}'**
+  String cartShort(String amount);
+
+  /// No description provided for @cartDiscountPercent.
+  ///
+  /// In id, this message translates to:
+  /// **'Diskon {value}'**
+  String cartDiscountPercent(String value);
 }
 
 class _AppLocalizationsDelegate

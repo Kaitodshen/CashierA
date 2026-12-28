@@ -79,7 +79,7 @@ class FlowHeader extends StatelessWidget {
   }
 }
 
-/// The rose CashierA logo tile of the sidebar, for screens without one.
+/// The CashierA logo tile of the sidebar, for screens without one.
 class AppLogoTile extends StatelessWidget {
   const new({this.size = 56, super.key});
 
@@ -91,14 +91,14 @@ class AppLogoTile extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppColors.primary, AppColors.primaryPressed],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: AppColors.primary,
         borderRadius: BorderRadius.circular(AppRadius.tile),
       ),
-      child: Icon(Icons.storefront, color: AppColors.white, size: size * 0.5),
+      child: Icon(
+        Icons.point_of_sale,
+        color: AppColors.white,
+        size: size * 0.5,
+      ),
     );
   }
 }

@@ -47,12 +47,12 @@ void main() {
     expect(n.nonCash, const Money(50000)); // QRIS + card
   });
 
-  testWidgets('an open shift with no sales shows four cards at Rp 0', (
+  testWidgets('an open shift with no sales shows three cards at Rp 0', (
     t,
   ) async {
     final (_, c) = await openTill(t, const Size(1280, 900));
     await go(t, c, AppRoutes.shift);
-    expect(find.byType(StatCard), findsNWidgets(4));
+    expect(find.byType(StatCard), findsNWidgets(3));
     expect(
       t.widget<Text>(find.byKey(const Key('shift-expected'))).data,
       'Rp 200.000',

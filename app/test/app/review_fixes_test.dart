@@ -64,11 +64,11 @@ void main() {
     );
   });
 
-  test('muted text is dark enough to read on glass', () {
-    expect(AppColors.textMuted, const Color(0xFF475569));
+  test('muted text is dark enough to read', () {
+    expect(AppColors.textMuted, const Color(0xFF404751));
     expect(
       AppTheme.light().colorScheme.onSurfaceVariant,
-      const Color(0xFF475569),
+      const Color(0xFF404751),
     );
   });
 

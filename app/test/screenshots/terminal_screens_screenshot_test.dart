@@ -1,6 +1,8 @@
 @Tags(['screenshots'])
 library;
 
+import 'dart:convert';
+
 import 'package:cashiera/app/app_mode.dart';
 import 'package:cashiera/core/database/app_database.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
@@ -10,49 +12,111 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/till_harness.dart';
 import 'shells_screenshot_test.dart' show loadFonts, phone, shot, tablet;
 
-/// Review screenshots of the five Stitch screens on the terminal, written to
+/// Review screenshots of the five main screens on the terminal, written to
 /// `test/screenshots/out/` (git-ignored). Not goldens: nothing is compared.
 
-/// A second product, two customers (one with kasbon) for fuller screens.
+/// Three categories with eight more products, and two customers (one with
+/// kasbon), for fuller screens.
 Future<void> sampleData(AppDatabase db) async {
   await db.batch((b) {
-    b
-      ..insert(
-        db.products,
-        ProductsCompanion.insert(
-          id: 'p-teh',
-          unitId: 'u-pcs',
-          name: 'Teh Botol Manis',
-          productType: 'standard',
-          trackStock: true,
-          isTaxable: true,
-          isActive: true,
-          updatedAt: at,
+    for (final (i, (type, name)) in [
+      ('qris', 'QRIS'),
+      ('card', 'Kartu / EDC'),
+    ].indexed) {
+      b.insert(
+        db.mirrorRecords,
+        MirrorRecordsCompanion.insert(
+          sourceTable: 'payment_methods',
+          pk: 'm-$type',
+          data: jsonEncode({
+            'id': 'm-$type',
+            'code': type,
+            'name': name,
+            'method_type': type,
+            'requires_reference': false,
+            'sort_order': i,
+            'is_active': true,
+          }),
+          updatedAt: DateTime(2026),
         ),
-      )
-      ..insert(
-        db.productVariants,
-        ProductVariantsCompanion.insert(
-          id: 'v-teh',
-          productId: 'p-teh',
-          name: '350 ml',
-          sku: 'TEH-BTL-350',
-          barcode: const Value('8990000000011'),
-          price: 6000,
-          cost: 4200,
-          sortOrder: 1,
+      );
+    }
+  });
+  await db.batch((b) {
+    for (final (i, name) in ['Makanan', 'Minuman', 'Perawatan'].indexed) {
+      b.insert(
+        db.categories,
+        CategoriesCompanion.insert(
+          id: 'c-$i',
+          name: name,
+          sortOrder: i,
           isActive: true,
-          updatedAt: at,
-        ),
-      )
-      ..insert(
-        db.stockLevels,
-        StockLevelsCompanion.insert(
-          variantId: 'v-teh',
-          quantityMilli: 3000,
           updatedAt: at,
         ),
       );
+    }
+    for (final (category, name, variant, sku, price, stock) in [
+      (1, 'Teh Botol Manis', '350 ml', 'TEH-BTL-350', 6000, 3),
+      (1, 'Kopi Susu Gula Aren', '250 ml', 'KOPI-SGA-250', 18000, 42),
+      (1, 'Air Mineral', '600 ml', 'AIR-600', 4000, 120),
+      (0, 'Keripik Singkong Balado', '180 g', 'KRP-BLD-180', 14500, 26),
+      (0, 'Beras Pandan Wangi', '5 kg', 'BRS-PDW-5', 78500, 14),
+      (2, 'Sabun Cair Sereh', '450 ml', 'SBN-SRH-450', 27500, 2),
+      (2, 'Sampo Lidah Buaya', '170 ml', 'SMP-LDB-170', 23000, 31),
+      (2, 'Pasta Gigi Siwak', '190 g', 'PST-SWK-190', 12900, 58),
+    ]) {
+      b
+        ..insert(
+          db.products,
+          ProductsCompanion.insert(
+            id: 'p-$sku',
+            unitId: 'u-pcs',
+            categoryId: Value('c-$category'),
+            name: name,
+            productType: 'standard',
+            trackStock: true,
+            isTaxable: true,
+            isActive: true,
+            updatedAt: at,
+          ),
+        )
+        ..insert(
+          db.productVariants,
+          ProductVariantsCompanion.insert(
+            id: 'v-$sku',
+            productId: 'p-$sku',
+            name: variant,
+            sku: sku,
+            price: price,
+            cost: price * 7 ~/ 10,
+            sortOrder: 1,
+            isActive: true,
+            updatedAt: at,
+          ),
+        )
+        ..insert(
+          db.storeVariantSettings,
+          StoreVariantSettingsCompanion.insert(
+            variantId: 'v-$sku',
+            isAvailable: true,
+            reorderPointMilli: const Value(5000),
+            updatedAt: at,
+          ),
+        )
+        ..insert(
+          db.stockLevels,
+          StockLevelsCompanion.insert(
+            variantId: 'v-$sku',
+            quantityMilli: stock * 1000,
+            updatedAt: at,
+          ),
+        );
+    }
+    b.update(
+      db.products,
+      const ProductsCompanion(categoryId: Value('c-0')),
+      where: (p) => p.id.equals('p-mie'),
+    );
     for (final (id, name, phone, points) in [
       ('c-sari', 'Sari Wulandari', '081200000001', 120),
       ('c-rudi', 'Rudi Hartono', '081200000002', 45),
@@ -98,11 +162,9 @@ void main() {
       final (db, _) = await openTill(t, size);
       await sampleData(db);
       await t.pumpAndSettle();
-      if (size == tablet) {
-        await tapKey(t, 'sell-item-MIE-GRG-ORI');
-        await tapKey(t, 'sell-item-MIE-GRG-ORI');
-        await tapKey(t, 'sell-item-TEH-BTL-350');
-      }
+      await tapKey(t, 'sell-item-AIR-600');
+      await tapKey(t, 'sell-item-AIR-600');
+      await tapKey(t, 'sell-item-KRP-BLD-180');
       await snap(t, 'register_$name');
       await finish(t);
     });

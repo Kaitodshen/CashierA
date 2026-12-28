@@ -367,6 +367,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
           PrimaryButton(
             key: const Key('pay-finish'),
             expand: true,
+            pay: true,
             icon: Icons.check_circle_outline,
             onPressed: settlement.isComplete && !_busy ? _finish : null,
             label: l10n.payFinish,
@@ -515,7 +516,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
   }
 }
 
-/// A payment method as a glass tile; the selected one is soft rose.
+/// A payment method tile; the selected one is on the soft primary tone.
 class _MethodTile extends StatelessWidget {
   const new({
     required this.option,
@@ -534,9 +535,7 @@ class _MethodTile extends StatelessWidget {
     return Opacity(
       opacity: onTap == null ? 0.5 : 1,
       child: Material(
-        color: selected
-            ? AppColors.primarySoft
-            : AppColors.white.withValues(alpha: 0.6),
+        color: selected ? AppColors.primarySoft : AppColors.white,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.control),
           side: BorderSide(

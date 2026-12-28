@@ -3,7 +3,7 @@ import 'package:cashiera/app/router.dart';
 import 'package:cashiera/app/shell/terminal_nav.dart';
 import 'package:cashiera/core/auth/models.dart';
 import 'package:cashiera/core/database/app_database.dart';
-import 'package:cashiera/core/design_system/visual_effects.dart';
+import 'package:cashiera/core/l10n/app_language.dart';
 import 'package:drift/drift.dart' hide isNull;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -68,34 +68,21 @@ void main() {
     await finish(t);
   });
 
-  testWidgets('held orders pill opens the orders list', (t) async {
+  testWidgets('held orders in the rail opens the orders list', (t) async {
     final (_, c) = await openTill(t, tablet);
-    await tapKey(t, 'terminal-held-orders');
+    await tapKey(t, 'terminal-nav-held');
     expect(c.read(routerProvider).state.matchedLocation, AppRoutes.orders);
   });
 
-  testWidgets('visual effects off leaves no blur in the shell', (t) async {
-    await openTill(
-      t,
-      tablet,
-      overrides: [
-        visualEffectsProvider.overrideWith((ref) => Stream.value(false)),
-      ],
-    );
-    expect(find.byType(BackdropFilter), findsNothing);
-  });
-
-  testWidgets('visual effects on blurs the top bar', (t) async {
-    await openTill(t, tablet);
-    expect(find.byType(BackdropFilter), findsWidgets);
-  });
-
-  testWidgets('sidebar collapses to an icon rail', (t) async {
-    await openTill(t, tablet);
-    expect(find.text('Ringkasan'), findsOneWidget);
-    await tapKey(t, 'terminal-sidebar-toggle');
-    expect(find.text('Ringkasan'), findsNothing);
-    expect(find.byKey(const Key('terminal-nav-overview')), findsOneWidget);
+  testWidgets('the language button remembers the other language', (t) async {
+    final (db, _) = await openTill(t, tablet);
+    expect(find.text('Riwayat'), findsOneWidget);
+    await tapKey(t, 'terminal-language');
+    final saved = await (db.select(
+      db.localCounters,
+    )..where((c) => c.name.equals(AppLanguageRepository.counterName))).get();
+    expect(saved.single.value, 2);
+    await finish(t);
   });
 
   testWidgets('phone: bottom bar, no overflow', (t) async {

@@ -19,7 +19,7 @@ class GlassColumn<T> {
   final bool numeric;
 }
 
-/// The Stitch table: uppercase headers, 64 dp rows, hairline rules. Below
+/// A table: tinted header, 60 dp rows, hairline rules. Below
 /// 600 px each row becomes a card listing `label: value`.
 class GlassTable<T> extends StatelessWidget {
   const new({
@@ -44,7 +44,7 @@ class GlassTable<T> extends StatelessWidget {
 
   Widget _table(BuildContext context) {
     final header = Theme.of(context).textTheme.labelMedium
-        ?.copyWith(color: AppColors.textMuted, letterSpacing: 1.2);
+        ?.copyWith(color: AppColors.textMuted);
     // A gap on both sides keeps a right-aligned number from touching the
     // left-aligned column after it.
     Widget cellBox(GlassColumn<T> col, Widget child) => Expanded(
@@ -63,15 +63,16 @@ class GlassTable<T> extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Padding(
+          Container(
+            color: AppColors.panel,
             padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.xl,
-              vertical: AppSpacing.lg,
+              horizontal: AppSpacing.lg,
+              vertical: AppSpacing.md,
             ),
             child: Row(
               children: [
                 for (final col in columns)
-                  cellBox(col, Text(col.label.toUpperCase(), style: header)),
+                  cellBox(col, Text(col.label, style: header)),
               ],
             ),
           ),
@@ -80,10 +81,10 @@ class GlassTable<T> extends StatelessWidget {
             InkWell(
               onTap: onRowTap == null ? null : () => onRowTap!(row),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 64),
+                constraints: const BoxConstraints(minHeight: 60),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.xl,
+                    horizontal: AppSpacing.lg,
                     vertical: AppSpacing.sm,
                   ),
                   child: Row(

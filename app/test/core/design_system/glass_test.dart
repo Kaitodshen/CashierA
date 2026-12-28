@@ -1,6 +1,5 @@
 import 'package:cashiera/core/database/app_database.dart';
 import 'package:cashiera/core/design_system/visual_effects.dart';
-import 'package:cashiera/core/design_system/widgets/app_background.dart';
 import 'package:cashiera/core/design_system/widgets/glass.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -40,46 +39,42 @@ void main() {
     expect(await repo.watch().first, isTrue);
   });
 
-  testWidgets('AppBackground paints no blur filter', (t) async {
-    await t.pumpWidget(
-      const MaterialApp(home: AppBackground(child: SizedBox())),
-    );
-    expect(find.byType(BackdropFilter), findsNothing);
-    expect(
-      find.descendant(
-        of: find.byType(AppBackground),
-        matching: find.byType(RepaintBoundary),
-      ),
-      findsWidgets,
-    );
-  });
-
-  test('glass fills let the background through, like Stitch', () {
-    expect(GlassLevel.subtle.alpha, lessThanOrEqualTo(0.15));
-    expect(GlassLevel.regular.alpha, lessThanOrEqualTo(0.3));
-    // Text-heavy surfaces stay readable but are still glass.
-    expect(GlassLevel.solid.alpha, inInclusiveRange(0.45, 0.65));
-  });
-
-  test('the decoration itself draws no shadow under the translucent fill', () {
-    // GlassCard paints its shadow with the card cut out (as CSS does); a
-    // BoxShadow would show through the glass and grey it.
+  test('surfaces are opaque and flat', () {
     for (final level in GlassLevel.values) {
-      expect(glassDecoration(level: level).boxShadow, isNull);
+      final box = glassDecoration(level: level);
+      expect(box.color!.a, 1);
+      expect(box.boxShadow, isNull);
     }
   });
 
-  testWidgets('GlassCard paints a cut-out shadow behind itself', (t) async {
-    await t.pumpWidget(const MaterialApp(home: GlassCard(child: Text('card'))));
-    expect(
-      find.descendant(
-        of: find.byType(GlassCard),
-        matching: find.byWidgetPredicate(
-          (w) => w is CustomPaint && w.painter is GlassShadowPainter,
+  testWidgets('GlassDialog blurs the page and still closes from outside', (
+    t,
+  ) async {
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          visualEffectsProvider.overrideWith((ref) => Stream.value(true)),
+        ],
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) =>
+                    const GlassDialog(title: Text('t'), content: Text('c')),
+              ),
+              child: const Text('open'),
+            ),
+          ),
         ),
       ),
-      findsOneWidget,
     );
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    expect(find.byType(BackdropFilter), findsOneWidget);
+    await t.tapAt(const Offset(5, 5));
+    await t.pumpAndSettle();
+    expect(find.byType(GlassDialog), findsNothing);
   });
 
   testWidgets('the whole GlassCard is tappable, not just its content', (

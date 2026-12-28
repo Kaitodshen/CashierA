@@ -317,7 +317,7 @@ void main() {
     await tester.pumpAndSettle();
     await waitForToasts(tester);
     await go(tester, container, AppRoutes.orders);
-    await tester.tap(find.text('Ditahan (1)'));
+    await tester.tap(find.byKey(const Key('terminal-nav-held')));
     await tester.pumpAndSettle();
     await tapKey(tester, 'order-cancel-${held.orderNumber}');
     expect(find.textContaining('sudah diterima'), findsOneWidget);
@@ -361,7 +361,7 @@ void main() {
     // Try to resume the held order: must be blocked.
     await go(tester, container, AppRoutes.orders);
     // The paid bill is held too, from the moment the money arrived.
-    await tester.tap(find.text('Ditahan (2)'));
+    await tester.tap(find.byKey(const Key('terminal-nav-held')));
     await tester.pumpAndSettle();
     await tapKey(tester, 'order-${first.orderNumber}');
 

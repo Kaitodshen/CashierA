@@ -8,12 +8,16 @@ class SyncStatusChip extends StatelessWidget {
   const new({
     required this.online,
     required this.pending,
+    this.short = false,
     this.onTap,
     super.key,
   });
 
   final bool online;
   final int pending;
+
+  /// Show the dot and the number only; the label stays for screen readers.
+  final bool short;
   final VoidCallback? onTap;
 
   @override
@@ -41,40 +45,35 @@ class SyncStatusChip extends StatelessWidget {
             horizontal: AppSpacing.md,
             vertical: AppSpacing.xs,
           ),
-          // A white glass pill with a coloured status dot, as in Stitch's
-          // "● Terminal #01 · Online".
           decoration: BoxDecoration(
-            color: AppColors.white.withValues(alpha: 0.3),
+            color: AppColors.panel,
             borderRadius: BorderRadius.circular(AppRadius.pill),
-            border: Border.all(color: AppColors.white.withValues(alpha: 0.8)),
+            border: Border.all(color: AppColors.hairline),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  color: color,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: color.withValues(alpha: 0.4),
-                      blurRadius: 6,
-                    ),
-                  ],
-                ),
+              Icon(
+                !online
+                    ? Icons.cloud_off_outlined
+                    : pending > 0
+                    ? Icons.cloud_upload_outlined
+                    : Icons.cloud_done_outlined,
+                size: 18,
+                color: color,
               ),
-              const SizedBox(width: AppSpacing.sm),
+              if (!short || pending > 0) const SizedBox(width: AppSpacing.sm),
               Flexible(
                 child: Text(
-                  label,
+                  !short
+                      ? label
+                      : pending > 0
+                      ? '$pending'
+                      : '',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: AppColors.text,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: Theme.of(context).textTheme.labelMedium
+                      ?.copyWith(color: AppColors.text),
                 ),
               ),
             ],

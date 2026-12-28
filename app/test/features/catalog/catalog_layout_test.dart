@@ -62,9 +62,9 @@ void main() {
     final (_, c) = await openTill(t, const Size(1280, 800));
     await go(t, c, AppRoutes.catalog);
 
-    expect(find.text('PRODUK'), findsOneWidget);
-    expect(find.text('STOK'), findsOneWidget);
-    expect(find.text('HARGA'), findsOneWidget);
+    expect(find.text('Produk'), findsOneWidget);
+    expect(find.text('Stok'), findsNWidgets(2));
+    expect(find.text('Harga'), findsOneWidget);
     expect(find.byKey(const Key('catalog-item-MIE-GRG-ORI')), findsOneWidget);
     expect(find.text('Rp 3.500'), findsOneWidget);
     expect(find.byType(AppBar), findsNothing);
@@ -129,7 +129,7 @@ void main() {
     await go(t, c, AppRoutes.catalog);
 
     expect(find.byKey(const Key('catalog-item-KOPI-LONG')), findsOneWidget);
-    expect(find.text('PRODUK'), findsNothing);
+    expect(find.text('Produk'), findsNothing);
     expect(t.takeException(), isNull);
     await finish(t);
   });

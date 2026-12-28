@@ -19,9 +19,7 @@ void main() {
     expect(find.text('?'), findsOneWidget);
   });
 
-  testWidgets('ProductThumb falls back to initials without an image', (
-    t,
-  ) async {
+  testWidgets('ProductThumb shows initials without an image', (t) async {
     await t.pumpLocalized(const ProductThumb(name: 'Kopi Susu'));
     expect(find.text('KS'), findsOneWidget);
     expect(find.byType(Image), findsNothing);
@@ -84,7 +82,7 @@ void main() {
         ),
       ),
     );
-    expect(find.text('PRODUK'), findsOneWidget);
+    expect(find.text('Produk'), findsOneWidget);
     expect(find.text('Kopi'), findsOneWidget);
   });
 
@@ -99,7 +97,7 @@ void main() {
         rows: ['Teh'],
       ),
     );
-    expect(find.text('PRODUK'), findsNothing);
+    expect(find.text('Produk'), findsNothing);
     expect(find.byType(GlassCard), findsOneWidget);
     expect(find.text('Teh'), findsOneWidget);
   });
@@ -129,7 +127,7 @@ void main() {
       ),
     );
     // Labels are uppercase, as in the Stitch stat cards.
-    for (final s in ['PENJUALAN', 'Rp 14.850.000', '+12%', '142 transaksi']) {
+    for (final s in ['Penjualan', 'Rp 14.850.000', '+12%', '142 transaksi']) {
       expect(find.text(s), findsOneWidget);
     }
   });

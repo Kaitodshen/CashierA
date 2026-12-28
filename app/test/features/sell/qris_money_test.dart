@@ -88,7 +88,7 @@ void main() {
     // The app dies: the cart in memory is gone.
     container.invalidate(cartControllerProvider);
     await go(tester, container, AppRoutes.orders);
-    await tester.tap(find.text('Ditahan (1)'));
+    await tester.tap(find.byKey(const Key('terminal-nav-held')));
     await tester.pumpAndSettle();
     expect(find.text('QRIS dibayar'), findsOneWidget);
     await tapKey(tester, 'order-${saved.orderNumber}');

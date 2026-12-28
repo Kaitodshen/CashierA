@@ -129,8 +129,8 @@ void main() {
         ),
       ),
     );
-    final price = t.getRect(find.text('HARGA'));
-    final status = t.getRect(find.text('STATUS'));
+    final price = t.getRect(find.text('Harga'));
+    final status = t.getRect(find.text('Status'));
     expect(status.left - price.right, greaterThanOrEqualTo(16));
   });
 }

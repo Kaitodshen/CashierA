@@ -84,8 +84,8 @@ class AdminShell extends ConsumerWidget {
     if (!wide) {
       return Scaffold(
         drawer: Drawer(
-          // Near-opaque: the page behind must not show through the menu.
-          backgroundColor: AppColors.primarySoft.withValues(alpha: 0.96),
+          backgroundColor: AppColors.white,
+          shape: const RoundedRectangleBorder(),
           child: AppSidebar(collapsed: false, items: items(collapsed: false)),
         ),
         body: body,
@@ -146,57 +146,52 @@ class _AdminTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return GlassBlur(
-      borderRadius: BorderRadius.zero,
-      child: Container(
-        decoration: BoxDecoration(
-          color: AppColors.white.withValues(alpha: 0.18),
-          border: Border(
-            bottom: BorderSide(color: AppColors.white.withValues(alpha: 0.7)),
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.white,
+        border: Border(bottom: BorderSide(color: AppColors.hairline)),
+      ),
+      child: SafeArea(
+        bottom: false,
+        left: showMenu,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg,
+            vertical: AppSpacing.sm,
           ),
-        ),
-        child: SafeArea(
-          bottom: false,
-          left: showMenu,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.lg,
-              vertical: AppSpacing.sm,
-            ),
-            child: Row(
-              children: [
-                if (showMenu)
-                  Builder(
-                    builder: (context) => IconButton(
-                      key: const Key('admin-drawer-button'),
-                      tooltip: l10n.shellMore,
-                      onPressed: () => Scaffold.of(context).openDrawer(),
-                      icon: const Icon(Icons.menu, color: AppColors.text),
-                    ),
-                  ),
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.headlineMedium,
+          child: Row(
+            children: [
+              if (showMenu)
+                Builder(
+                  builder: (context) => IconButton(
+                    key: const Key('admin-drawer-button'),
+                    tooltip: l10n.shellMore,
+                    onPressed: () => Scaffold.of(context).openDrawer(),
+                    icon: const Icon(Icons.menu, color: AppColors.text),
                   ),
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                GlassPill(
-                  key: const Key('sign-out'),
-                  onTap: onSignOut,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.logout),
-                      const SizedBox(width: AppSpacing.sm),
-                      Text(l10n.adminSignOut),
-                    ],
-                  ),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.headlineMedium,
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              GlassPill(
+                key: const Key('sign-out'),
+                onTap: onSignOut,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.logout),
+                    const SizedBox(width: AppSpacing.sm),
+                    Text(l10n.adminSignOut),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),

@@ -3332,20 +3332,19 @@ class AppLocalizationsId extends AppLocalizations {
   String get shellSearchHint => 'Pindai barcode atau cari SKU / barang';
 
   @override
-  String get sellItemsTitle => 'Barang dagangan';
-
-  @override
   String sellItemsCount(int count) {
     return '$count barang';
+  }
+
+  @override
+  String sellStockLow(String qty) {
+    return 'Sisa $qty';
   }
 
   @override
   String sellStockBadge(String qty) {
     return 'Stok $qty';
   }
-
-  @override
-  String get sellPriceLabel => 'Harga';
 
   @override
   String get sellAddTooltip => 'Tambah ke tagihan';
@@ -3477,7 +3476,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get settingsVisualEffectsHint =>
-      'Blur kaca di bar atas dan dialog. Matikan di tablet yang lambat.';
+      'Halaman di belakang dialog dibuat buram. Matikan di tablet yang lambat.';
 
   @override
   String settingsPaper(int mm) {
@@ -3525,4 +3524,128 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get adminColUsed => 'Dipakai';
+
+  @override
+  String get navHeld => 'Pesanan ditahan';
+
+  @override
+  String get navHeldShort => 'Tahan';
+
+  @override
+  String get navHistory => 'Riwayat transaksi';
+
+  @override
+  String get navHistoryShort => 'Riwayat';
+
+  @override
+  String get railShift => 'Shift';
+
+  @override
+  String get railStock => 'Stok';
+
+  @override
+  String get sellSortName => 'Nama (A–Z)';
+
+  @override
+  String get sellSortStock => 'Stok terbanyak';
+
+  @override
+  String get sellSortPriceDesc => 'Harga tertinggi';
+
+  @override
+  String get sellSortPriceAsc => 'Harga terendah';
+
+  @override
+  String get sellSort => 'Urutkan';
+
+  @override
+  String get sellViewLarge => 'Kartu besar';
+
+  @override
+  String get sellViewSmall => 'Kartu kecil';
+
+  @override
+  String get sellViewList => 'Daftar';
+
+  @override
+  String get cartPickCustomer => 'Pilih pelanggan (opsional)';
+
+  @override
+  String get cartNoteHint => 'Tambah catatan untuk pesanan ini';
+
+  @override
+  String get cartCashReceived => 'Uang diterima';
+
+  @override
+  String get cartCashHint => 'Masukkan nominal tunai';
+
+  @override
+  String get cartEmptyTitle => 'Siap untuk pelanggan berikutnya';
+
+  @override
+  String get backToRegister => 'Kembali ke kasir';
+
+  @override
+  String get heldSubtitle => 'Lanjutkan atau batalkan pesanan yang ditahan.';
+
+  @override
+  String get heldResume => 'Lanjutkan';
+
+  @override
+  String get historySubtitle => 'Transaksi hari ini di kasir ini.';
+
+  @override
+  String get historyAverage => 'Rata-rata';
+
+  @override
+  String get historyTotal => 'Total omzet';
+
+  @override
+  String get historySearch => 'Cari nomor atau pelanggan';
+
+  @override
+  String get historyPick => 'Pilih transaksi di sebelah kiri';
+
+  @override
+  String get historyPayment => 'Metode bayar';
+
+  @override
+  String get historyDetail => 'Struk, batal & refund';
+
+  @override
+  String get shiftReconcile => 'Rekap & tutup shift';
+
+  @override
+  String get shiftCashSales => 'Tunai masuk dan keluar';
+
+  @override
+  String get stockSubtitle =>
+      'Pantau stok menipis dan sesuaikan stok langsung dari kasir.';
+
+  @override
+  String get stockTotalSku => 'Total SKU';
+
+  @override
+  String get stockTotalUnits => 'Total unit';
+
+  @override
+  String get stockLowCount => 'Stok menipis';
+
+  @override
+  String get languageSwitch => 'Ganti bahasa';
+
+  @override
+  String cartChangeDue(String amount) {
+    return 'Kembalian: $amount';
+  }
+
+  @override
+  String cartShort(String amount) {
+    return 'Kurang: $amount';
+  }
+
+  @override
+  String cartDiscountPercent(String value) {
+    return 'Diskon $value';
+  }
 }

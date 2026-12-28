@@ -284,7 +284,6 @@ class _TicketCard extends StatelessWidget {
     final t = ticket;
     return GlassCard(
       level: GlassLevel.solid,
-      radius: AppRadius.tile,
       padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
