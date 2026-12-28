@@ -64,6 +64,7 @@ bool canOpenTerminal(StaffMember staff, String path) {
     AppRoutes.sell ||
     AppRoutes.pay ||
     AppRoutes.orders ||
+    AppRoutes.ordersHeld ||
     AppRoutes.tables => sell,
     _ when path.startsWith('/pos/shift/report/') => can('shift.manage'),
     _ when path.startsWith('/pos/customers/') =>

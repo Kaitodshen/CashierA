@@ -2167,6 +2167,7 @@ class AppLocalizationsId extends AppLocalizations {
       'pos_drawer_open_no_sale': 'Laci dibuka tanpa transaksi',
       'receipt_reprinted': 'Struk dicetak ulang',
       'device_paired': 'Terminal dipasangkan',
+      'device_replaced': 'Terminal diganti pasangan baru',
       'device_revoked': 'Terminal dicabut',
       'device_pairing_code_created': 'Kode pasang dibuat',
       'employee_pin_set': 'PIN diatur',
@@ -3421,7 +3422,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get settingsVisualEffectsHint =>
-      'Blur kaca di bar atas dan dialog. Matikan di tablet yang lambat.';
+      'Halaman di belakang dialog dibuat buram. Matikan di tablet yang lambat.';
 
   @override
   String settingsPaper(int mm) {
@@ -3727,4 +3728,192 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get setPasswordToSignIn => 'Ke halaman login';
+
+  @override
+  String pairUnsent(int count) {
+    return 'Masih ada $count penjualan atau perubahan yang belum terkirim di perangkat ini. Pasangkan ke toko yang sama untuk mengirimnya.';
+  }
+
+  @override
+  String get pairDiscardTitle => 'Arsipkan penjualan yang belum terkirim?';
+
+  @override
+  String pairDiscardBody(int count) {
+    return 'Kode ini untuk toko lain. Ada $count penjualan atau perubahan toko sebelumnya yang belum terkirim. Jika beralih toko, data tersebut akan diarsipkan di perangkat ini dan tidak lagi disinkronkan secara otomatis.';
+  }
+
+  @override
+  String get pairDiscardConfirm => 'Arsipkan dan pasangkan';
+
+  @override
+  String get pairDeclined =>
+      'Tidak dipasangkan. Tidak ada yang dihapus. Minta kode baru untuk toko sebelumnya.';
+
+  @override
+  String get ordersStatusHeldPaid => 'QRIS dibayar';
+
+  @override
+  String returnQrisVoid(String amount) {
+    return '$amount dibayar lewat QRIS dan belum dikembalikan. Kembalikan ke pelanggan dari dashboard Midtrans.';
+  }
+
+  @override
+  String returnQrisRefund(String amount) {
+    return '$amount di-refund lewat QRIS tetapi belum dikembalikan. Kembalikan ke pelanggan dari dashboard Midtrans.';
+  }
+
+  @override
+  String get qrisLeave => 'Tetap keluar';
+
+  @override
+  String get qrisLeft =>
+      'QR belum dibatalkan. Pastikan pelanggan tidak membayarnya. Kalau terbayar, muncul di back office sebagai dibayar tanpa penjualan.';
+
+  @override
+  String qrisNotSaved(String reason) {
+    return 'Pembayaran QRIS sudah masuk, tetapi bill belum tersimpan ($reason). Selesaikan penjualannya sekarang.';
+  }
+
+  @override
+  String gatewayReturnDue(String amount) {
+    return 'Kembalikan $amount';
+  }
+
+  @override
+  String gatewayReturnTotal(String amount, int count) {
+    return 'Harus dikembalikan ke pelanggan $amount ($count)';
+  }
+
+  @override
+  String get gatewayReturnHint =>
+      'Penjualan ini di-void atau di-refund lewat QRIS. Aplikasi tidak mengirim uang kembali: periksa satu per satu di dashboard Midtrans. Daftar ini tetap menampilkannya setelah uang dikembalikan.';
+
+  @override
+  String sellStockLow(String qty) {
+    return 'Sisa $qty';
+  }
+
+  @override
+  String get navHeld => 'Pesanan ditahan';
+
+  @override
+  String get navHeldShort => 'Tahan';
+
+  @override
+  String get navHistory => 'Riwayat transaksi';
+
+  @override
+  String get navHistoryShort => 'Riwayat';
+
+  @override
+  String get railShift => 'Shift';
+
+  @override
+  String get railStock => 'Stok';
+
+  @override
+  String get sellSortName => 'Nama (A–Z)';
+
+  @override
+  String get sellSortStock => 'Stok terbanyak';
+
+  @override
+  String get sellSortPriceDesc => 'Harga tertinggi';
+
+  @override
+  String get sellSortPriceAsc => 'Harga terendah';
+
+  @override
+  String get sellSort => 'Urutkan';
+
+  @override
+  String get sellViewLarge => 'Kartu besar';
+
+  @override
+  String get sellViewSmall => 'Kartu kecil';
+
+  @override
+  String get sellViewList => 'Daftar';
+
+  @override
+  String get cartPickCustomer => 'Pilih pelanggan (opsional)';
+
+  @override
+  String get cartNoteHint => 'Tambah catatan untuk pesanan ini';
+
+  @override
+  String get cartCashReceived => 'Uang diterima';
+
+  @override
+  String get cartCashHint => 'Masukkan nominal tunai';
+
+  @override
+  String get cartEmptyTitle => 'Siap untuk pelanggan berikutnya';
+
+  @override
+  String get backToRegister => 'Kembali ke kasir';
+
+  @override
+  String get heldSubtitle => 'Lanjutkan atau batalkan pesanan yang ditahan.';
+
+  @override
+  String get heldResume => 'Lanjutkan';
+
+  @override
+  String get historySubtitle => 'Transaksi hari ini di kasir ini.';
+
+  @override
+  String get historyAverage => 'Rata-rata';
+
+  @override
+  String get historyTotal => 'Total omzet';
+
+  @override
+  String get historySearch => 'Cari nomor atau pelanggan';
+
+  @override
+  String get historyPick => 'Pilih transaksi di sebelah kiri';
+
+  @override
+  String get historyPayment => 'Metode bayar';
+
+  @override
+  String get historyDetail => 'Struk, batal & refund';
+
+  @override
+  String get shiftReconcile => 'Rekap & tutup shift';
+
+  @override
+  String get shiftCashSales => 'Tunai masuk dan keluar';
+
+  @override
+  String get stockSubtitle =>
+      'Pantau stok menipis dan sesuaikan stok langsung dari kasir.';
+
+  @override
+  String get stockTotalSku => 'Total SKU';
+
+  @override
+  String get stockTotalUnits => 'Total unit';
+
+  @override
+  String get stockLowCount => 'Stok menipis';
+
+  @override
+  String get languageSwitch => 'Ganti bahasa';
+
+  @override
+  String cartChangeDue(String amount) {
+    return 'Kembalian: $amount';
+  }
+
+  @override
+  String cartShort(String amount) {
+    return 'Kurang: $amount';
+  }
+
+  @override
+  String cartDiscountPercent(String value) {
+    return 'Diskon $value';
+  }
 }

@@ -14,7 +14,8 @@ class GatewayChargeRow {
       paidAt = j['paid_at'] == null
           ? null
           : DateTime.parse(j['paid_at'] as String),
-      matched = j['matched'] as bool? ?? false;
+      matched = j['matched'] as bool? ?? false,
+      returnDue = Money((j['return_due'] as num? ?? 0).toInt());
 
   final String id;
   final String storeCode;
@@ -32,6 +33,9 @@ class GatewayChargeRow {
 
   /// Money arrived but no sale booked it: reconcile or refund at Midtrans.
   bool get unmatched => status == 'paid' && !matched;
+
+  /// Voided or refunded by QRIS: to be sent back from the Midtrans dashboard.
+  final Money returnDue;
 }
 
 class PaymentsAdminRepository {

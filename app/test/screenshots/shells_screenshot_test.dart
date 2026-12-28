@@ -30,11 +30,9 @@ Future<void> loadFonts() async {
     await loader.load();
   }
 
-  await family('PlusJakartaSans', ['assets/fonts/PlusJakartaSans[wght].ttf']);
-  await family('Inter', [
-    for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold'])
-      'assets/fonts/Inter-$w.ttf',
-  ]);
+  await family('Outfit', ['assets/fonts/Outfit[wght].ttf']);
+  await family('Public Sans', ['assets/fonts/PublicSans[wght].ttf']);
+  await family('Fira Code', ['assets/fonts/FiraCode[wght].ttf']);
   final flutterRoot = Platform.environment['FLUTTER_ROOT'] ?? '/root/flutter';
   final icons = File(
     '$flutterRoot/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',

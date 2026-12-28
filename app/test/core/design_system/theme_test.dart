@@ -5,22 +5,22 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   final theme = AppTheme.light();
 
-  test('palette and fonts follow the Stitch design', () {
+  test('palette and fonts follow the register design', () {
     expect(theme.brightness, Brightness.light);
-    expect(theme.colorScheme.primary, const Color(0xFFE11D48));
-    expect(theme.colorScheme.secondary, const Color(0xFF10B981));
-    expect(theme.colorScheme.error, const Color(0xFFEF4444));
-    expect(theme.colorScheme.onSurface, const Color(0xFF0F172A));
-    expect(theme.textTheme.bodyMedium!.fontFamily, 'PlusJakartaSans');
-    expect(theme.textTheme.labelLarge!.fontFamily, 'Inter');
+    expect(theme.colorScheme.primary, const Color(0xFF005E96));
+    expect(theme.colorScheme.secondary, const Color(0xFF1F7A4D));
+    expect(theme.colorScheme.error, const Color(0xFFBA1A1A));
+    expect(theme.colorScheme.onSurface, const Color(0xFF181C20));
+    expect(theme.textTheme.bodyMedium!.fontFamily, 'Public Sans');
+    expect(theme.textTheme.labelLarge!.fontFamily, 'Public Sans');
+    expect(theme.textTheme.headlineLarge!.fontFamily, 'Outfit');
     // The page background is painted by AppBackground, not the scaffold.
     expect(theme.scaffoldBackgroundColor, Colors.transparent);
   });
 
-  test('controls keep 48 dp touch targets and 14 px corners', () {
+  test('buttons keep 48 dp touch targets and are pills', () {
     final style = theme.filledButtonTheme.style!;
     expect(style.minimumSize!.resolve({}), const Size(48, 48));
-    final shape = style.shape!.resolve({})! as RoundedRectangleBorder;
-    expect(shape.borderRadius, BorderRadius.circular(14));
+    expect(style.shape!.resolve({}), isA<StadiumBorder>());
   });
 }

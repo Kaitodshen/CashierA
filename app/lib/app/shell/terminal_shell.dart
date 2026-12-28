@@ -2,12 +2,11 @@ import 'package:cashiera/app/access.dart';
 import 'package:cashiera/app/app_mode.dart';
 import 'package:cashiera/app/shell/sidebar.dart';
 import 'package:cashiera/app/shell/terminal_nav.dart';
-import 'package:cashiera/app/shell/terminal_search.dart';
 import 'package:cashiera/core/design_system/tokens.dart';
+import 'package:cashiera/core/design_system/widgets/data_display.dart';
 import 'package:cashiera/core/design_system/widgets/glass.dart';
-import 'package:cashiera/core/design_system/widgets/inputs.dart';
+import 'package:cashiera/core/l10n/app_language.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
-import 'package:cashiera/core/providers.dart';
 import 'package:cashiera/core/session/session_controller.dart';
 import 'package:cashiera/features/pos_home/presentation/widgets/terminal_status_chip.dart';
 import 'package:cashiera/features/sell/presentation/cart_panel.dart';
@@ -16,10 +15,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
 IconData _icon(TerminalSection s) => switch (s) {
-  TerminalSection.register => Icons.shopping_bag_outlined,
-  TerminalSection.overview => Icons.space_dashboard_outlined,
+  TerminalSection.register => Icons.storefront_outlined,
+  TerminalSection.held => Icons.pause_circle_outline,
+  TerminalSection.history => Icons.receipt_long_outlined,
+  TerminalSection.overview => Icons.account_balance_wallet_outlined,
   TerminalSection.catalog => Icons.inventory_2_outlined,
   TerminalSection.members => Icons.loyalty_outlined,
   TerminalSection.settings => Icons.settings_outlined,
@@ -29,8 +31,10 @@ String _label(AppLocalizations l10n, TerminalSection s, {bool short = false}) =>
     switch (s) {
       TerminalSection.register =>
         short ? l10n.navRegisterShort : l10n.navRegister,
-      TerminalSection.overview => l10n.sectionOverview,
-      TerminalSection.catalog => l10n.sectionCatalog,
+      TerminalSection.held => short ? l10n.navHeldShort : l10n.navHeld,
+      TerminalSection.history => short ? l10n.navHistoryShort : l10n.navHistory,
+      TerminalSection.overview => l10n.railShift,
+      TerminalSection.catalog => l10n.railStock,
       TerminalSection.members => l10n.sectionMembers,
       TerminalSection.settings => l10n.sectionSettings,
     };
@@ -48,12 +52,13 @@ class TerminalShell extends StatefulWidget {
 }
 
 class _TerminalShellState extends State<TerminalShell> {
-  bool _collapsed = false;
-
   @override
   Widget build(BuildContext context) {
     final location = GoRouterState.of(context).matchedLocation;
-    final section = terminalSectionFor(location);
+    final section = terminalSectionFor(
+      location,
+      held: GoRouterState.of(context).uri.queryParameters['tab'] == 'held',
+    );
     final wide = context.isWide;
 
     return _PayShortcut(
@@ -80,21 +85,25 @@ class _TerminalShellState extends State<TerminalShell> {
     TerminalSection? section,
   ) {
     return Scaffold(
-      body: Row(
+      body: Column(
         children: [
-          _TerminalSidebar(
-            section: section,
-            collapsed: _collapsed,
-            onToggle: () => setState(() => _collapsed = !_collapsed),
-          ),
+          _TopBar(location: location, compact: false),
           Expanded(
-            child: Column(
-              children: [
-                _TopBar(location: location, compact: false),
-                Expanded(
-                  child: _withoutTopPadding(context, widget.child, left: true),
-                ),
-              ],
+            child: _withoutTopPadding(
+              context,
+              Row(
+                children: [
+                  _TerminalSidebar(section: section),
+                  Expanded(
+                    child: MediaQuery.removePadding(
+                      context: context,
+                      removeTop: true,
+                      removeLeft: true,
+                      child: widget.child,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -103,18 +112,10 @@ class _TerminalShellState extends State<TerminalShell> {
   }
 }
 
-/// The top bar already pads for the status bar (and the sidebar for the
-/// left inset); screens inside must not add it again.
-Widget _withoutTopPadding(
-  BuildContext context,
-  Widget child, {
-  bool left = false,
-}) => MediaQuery.removePadding(
-  context: context,
-  removeTop: true,
-  removeLeft: left,
-  child: child,
-);
+/// The top bar already pads for the status bar; what is below must not add
+/// it again.
+Widget _withoutTopPadding(BuildContext context, Widget child) =>
+    MediaQuery.removePadding(context: context, removeTop: true, child: child);
 
 /// F12 on Register opens payment, with the same rule as the Pay button.
 /// It sits above the top bar, where the scan field usually has focus.
@@ -131,7 +132,7 @@ class _PayShortcut extends ConsumerWidget {
       bindings: {
         const SingleActivator(LogicalKeyboardKey.f12): () {
           if (canStartPayment(ref, context.l10n)) {
-            context.go(AppRoutes.pay);
+            context.go(ref.read(tenderChoiceProvider.notifier).route());
           }
         },
       },
@@ -141,61 +142,37 @@ class _PayShortcut extends ConsumerWidget {
 }
 
 class _TerminalSidebar extends ConsumerWidget {
-  const new({
-    required this.section,
-    required this.collapsed,
-    required this.onToggle,
-  });
+  const new({required this.section});
 
   final TerminalSection? section;
-  final bool collapsed;
-  final VoidCallback onToggle;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final session = ref.watch(sessionControllerProvider).value;
-    final config = ref.watch(posConfigProvider).value;
-    final online = ref.watch(onlineProvider).value ?? false;
-    final device = session?.device;
-
+    final held = ref.watch(heldOrdersProvider).value?.length ?? 0;
+    final staff = ref.watch(sessionControllerProvider).value?.staff;
+    final low = ref.watch(lowStockProvider).value ?? 0;
     return AppSidebar(
-      collapsed: collapsed,
-      toggle: IconButton(
-        key: const Key('terminal-sidebar-toggle'),
-        tooltip: collapsed ? l10n.shellExpand : l10n.shellCollapse,
-        onPressed: onToggle,
-        icon: Icon(
-          collapsed
-              ? Icons.keyboard_double_arrow_right
-              : Icons.view_sidebar_outlined,
-          color: AppColors.textSecondary,
-        ),
-      ),
+      collapsed: true,
       items: [
         for (final s in TerminalSection.values)
-          if (session?.staff != null &&
-              canOpenTerminal(session!.staff!, s.route))
+          if (staff != null && canOpenTerminal(staff, s.route))
             SidebarItem(
               key: Key('terminal-nav-${s.name}'),
               icon: _icon(s),
               label: _label(l10n, s),
+              shortLabel: _label(l10n, s, short: true),
+              badge: switch (s) {
+                TerminalSection.held => heldBadge(held),
+                TerminalSection.catalog => heldBadge(low),
+                _ => '',
+              },
+              alert: s == TerminalSection.catalog,
               selected: s == section,
-              collapsed: collapsed,
+              collapsed: true,
               onTap: () => context.go(s.route),
             ),
       ],
-      footer: SidebarFooterCard(
-        online: online,
-        title: [
-          if (device != null) l10n.posTerminal(device.deviceCode),
-          if (session?.staff != null) session!.staff!.fullName,
-        ].join(' · '),
-        subtitle: [
-          config?.storeName ?? session?.store?.store.name ?? '',
-          if (online) l10n.statusOnline else l10n.statusOffline,
-        ].where((s) => s.isNotEmpty).join(' · '),
-      ),
     );
   }
 }
@@ -213,28 +190,41 @@ class _TopBar extends ConsumerWidget {
     final config = ref.watch(posConfigProvider).value;
     final held = ref.watch(heldOrdersProvider).value?.length ?? 0;
     final staff = session?.staff;
-    final sell = staff?.can('pos.sell') ?? false;
+    final sell = staff != null && canOpenTerminal(staff, AppRoutes.sell);
     final fnb = config?.fnbMode ?? false;
     final kitchen = fnb && (staff?.can('kitchen.view') ?? false);
     final storeName = config?.storeName ?? session?.store?.store.name;
     final badge = heldBadge(held);
+    final shift = ref.watch(openShiftProvider).value;
+    final opened = shift == null
+        ? null
+        : config?.localTime(shift.openedAt) ?? shift.openedAt.toLocal();
+    final terminal = [
+      if (session?.device case final d?) l10n.posTerminal(d.deviceCode),
+      if (opened != null)
+        '${l10n.shiftTitle} ${DateFormat.Hm().format(opened)}',
+    ].join(' · ');
 
     void lock() => ref.read(sessionControllerProvider.notifier).lock();
 
-    final heldPill = GlassPill(
-      key: const Key('terminal-held-orders'),
-      onTap: () => context.go(AppRoutes.orders),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.pause_circle_outline, color: AppColors.primary),
-          const SizedBox(width: AppSpacing.sm),
-          Text(l10n.shellHeldOrders),
-          if (badge.isNotEmpty) ...[
+    final english = Localizations.localeOf(context).languageCode == 'en';
+    void switchLanguage() => ref
+        .read(appLanguageRepositoryProvider)
+        .set(english ? 'id' : 'en')
+        .ignore();
+    final languagePill = Tooltip(
+      message: l10n.languageSwitch,
+      child: GlassPill(
+        key: const Key('terminal-language'),
+        onTap: switchLanguage,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.translate),
             const SizedBox(width: AppSpacing.sm),
-            _CountBadge(badge),
+            Text(english ? 'EN' : 'ID'),
           ],
-        ],
+        ),
       ),
     );
     final kitchenPill = GlassPill(
@@ -274,104 +264,142 @@ class _TopBar extends ConsumerWidget {
       ),
     );
 
-    // One search-and-scan field for Register and Catalog; keyed per screen
-    // so each starts empty.
-    final searchKey = !showsSearch(location)
-        ? null
-        : location == AppRoutes.sell
-        ? 'sell-search'
-        : 'catalog-search';
-
-    return GlassBlur(
-      borderRadius: BorderRadius.zero,
-      child: Container(
-        decoration: BoxDecoration(
-          color: AppColors.white.withValues(alpha: 0.18),
-          border: Border(
-            bottom: BorderSide(color: AppColors.white.withValues(alpha: 0.7)),
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.white,
+        border: Border(bottom: BorderSide(color: AppColors.hairline)),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg,
+            vertical: AppSpacing.sm,
           ),
-        ),
-        child: SafeArea(
-          bottom: false,
-          left: compact,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.lg,
-              vertical: AppSpacing.sm,
-            ),
-            child: LayoutBuilder(
-              builder: (context, c) {
-                // Under 900 px the pills fold into one menu.
-                final roomy = c.maxWidth >= 900;
-                return Row(
-                  children: [
-                    if (!(compact && searchKey != null))
-                      Expanded(
-                        child: Text(
-                          [
-                            l10n.shellRetailPos.toUpperCase(),
-                            ?storeName,
-                          ].join(' • '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontFamily: AppFonts.label,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13,
-                            letterSpacing: 0.6,
-                            color: AppColors.text,
-                          ),
+          child: LayoutBuilder(
+            builder: (context, c) {
+              // Under 900 px the pills fold into one menu.
+              final roomy = c.maxWidth >= 900;
+              return Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppColors.primary,
+                      borderRadius: BorderRadius.circular(AppRadius.control),
+                    ),
+                    child: const Icon(
+                      Icons.point_of_sale,
+                      color: AppColors.white,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            if (roomy) ...[
+                              Text(
+                                l10n.appTitle,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .headlineSmall,
+                              ),
+                              const SizedBox(width: AppSpacing.sm),
+                              Flexible(
+                                child: StatusChip(
+                                  label: storeName ?? l10n.shellRetailPos,
+                                  tone: StatusTone.primary,
+                                ),
+                              ),
+                            ] else
+                              Expanded(
+                                child: Text(
+                                  storeName ?? l10n.shellRetailPos,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.titleMedium
+                                      ?.copyWith(fontFamily: AppFonts.headline),
+                                ),
+                              ),
+                          ],
                         ),
-                      ),
-                    if (searchKey != null) ...[
-                      const SizedBox(width: AppSpacing.lg),
-                      Expanded(
-                        flex: 2,
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 440),
-                            child: _TopSearchField(
-                              key: ValueKey('top-$searchKey'),
-                              fieldKey: Key(searchKey),
-                              autofocus: location == AppRoutes.sell,
+                        if (terminal.isNotEmpty || staff != null)
+                          Text(
+                            roomy
+                                ? terminal
+                                : [?staff?.fullName, terminal].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.monoSmall.copyWith(
+                              color: AppColors.textMuted,
                             ),
                           ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  if (roomy) ...[
+                    if (fnb && sell) ...[
+                      tablesPill,
+                      const SizedBox(width: AppSpacing.sm),
+                    ],
+                    if (kitchen) ...[
+                      kitchenPill,
+                      const SizedBox(width: AppSpacing.sm),
+                    ],
+                    languagePill,
+                    const SizedBox(width: AppSpacing.sm),
+                  ] else ...[
+                    // Held orders stays one tap away on narrow screens.
+                    if (sell) _HeldIconButton(badge: badge),
+                    _OverflowMenu(
+                      tables: fnb && sell,
+                      sync:
+                          staff != null &&
+                          canOpenTerminal(staff, AppRoutes.sync),
+                      kitchen: kitchen,
+                      onLock: lock,
+                      onLanguage: switchLanguage,
+                    ),
+                  ],
+                  // Always shown: it also keeps the outbox draining.
+                  if (roomy) ...[
+                    const TerminalStatusChip(),
+                    if (staff != null) ...[
+                      const SizedBox(width: AppSpacing.sm),
+                      GlassPill(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.person_outline),
+                            const SizedBox(width: AppSpacing.sm),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 140),
+                              child: Text(
+                                staff.fullName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
-                    const SizedBox(width: AppSpacing.md),
-                    if (roomy) ...[
-                      if (fnb && sell) ...[
-                        tablesPill,
-                        const SizedBox(width: AppSpacing.sm),
-                      ],
-                      if (sell) heldPill,
-                      if (kitchen) ...[
-                        const SizedBox(width: AppSpacing.sm),
-                        kitchenPill,
-                      ],
-                      const SizedBox(width: AppSpacing.sm),
-                      lockPill,
-                      const SizedBox(width: AppSpacing.sm),
-                    ] else ...[
-                      // Held orders stays one tap away on narrow screens.
-                      if (sell) _HeldIconButton(badge: badge),
-                      _OverflowMenu(
-                        tables: fnb && sell,
-                        kitchen: kitchen,
-                        sync:
-                            staff != null &&
-                            canOpenTerminal(staff, AppRoutes.sync),
-                        onLock: lock,
-                      ),
-                    ],
-                    // Always shown: it also keeps the outbox draining.
+                    const SizedBox(width: AppSpacing.sm),
+                    lockPill,
+                  ] else if (compact)
+                    const TerminalStatusChip(short: true)
+                  else
                     const Flexible(child: TerminalStatusChip()),
-                  ],
-                );
-              },
-            ),
+                ],
+              );
+            },
           ),
         ),
       ),
@@ -389,40 +417,13 @@ class _HeldIconButton extends StatelessWidget {
     return IconButton(
       key: const Key('terminal-held-orders'),
       tooltip: context.l10n.shellHeldOrders,
-      onPressed: () => context.go(AppRoutes.orders),
+      onPressed: () => context.go(AppRoutes.ordersHeld),
       icon: Badge(
         isLabelVisible: badge.isNotEmpty,
         label: Text(badge),
-        backgroundColor: AppColors.primary,
+        backgroundColor: AppColors.tertiaryContainer,
+        textColor: AppColors.onTertiaryContainer,
         child: const Icon(Icons.pause_circle_outline, color: AppColors.text),
-      ),
-    );
-  }
-}
-
-class _CountBadge extends StatelessWidget {
-  const new(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minWidth: 22),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: AppColors.primary,
-        borderRadius: BorderRadius.circular(AppRadius.pill),
-      ),
-      child: Text(
-        text,
-        textAlign: TextAlign.center,
-        style: const TextStyle(
-          fontFamily: AppFonts.label,
-          fontWeight: FontWeight.w700,
-          fontSize: 11,
-          color: AppColors.white,
-        ),
       ),
     );
   }
@@ -434,12 +435,14 @@ class _OverflowMenu extends StatelessWidget {
     required this.kitchen,
     required this.sync,
     required this.onLock,
+    required this.onLanguage,
   });
 
   final bool tables;
   final bool kitchen;
   final bool sync;
   final VoidCallback onLock;
+  final VoidCallback onLanguage;
 
   @override
   Widget build(BuildContext context) {
@@ -452,6 +455,7 @@ class _OverflowMenu extends StatelessWidget {
         'tables' => context.go(AppRoutes.tables),
         'kitchen' => context.go(AppRoutes.kitchen),
         'sync' => context.go(AppRoutes.sync),
+        'language' => onLanguage(),
         _ => onLock(),
       },
       itemBuilder: (_) => [
@@ -468,6 +472,11 @@ class _OverflowMenu extends StatelessWidget {
             child: Text(l10n.shellKitchen),
           ),
         if (sync) PopupMenuItem(value: 'sync', child: Text(l10n.posOpenSync)),
+        PopupMenuItem(
+          key: const Key('terminal-language'),
+          value: 'language',
+          child: Text(l10n.languageSwitch),
+        ),
         PopupMenuItem(
           key: const Key('terminal-lock'),
           value: 'lock',
@@ -487,7 +496,7 @@ class _BottomBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final staff = ref.watch(sessionControllerProvider).value?.staff;
-    final items = TerminalSection.values
+    final items = phoneSections
         .where((s) => staff != null && canOpenTerminal(staff, s.route))
         .toList();
     if (items.length < 2) return const SizedBox.shrink();
@@ -504,62 +513,6 @@ class _BottomBar extends ConsumerWidget {
             label: _label(l10n, s, short: true),
           ),
       ],
-    );
-  }
-}
-
-/// The top-bar field. Typing updates [terminalSearchProvider]; Enter (a
-/// scanner) submits and keeps focus for the next scan. Clears itself when
-/// the screen clears the query, and starts empty on every screen.
-class _TopSearchField extends ConsumerStatefulWidget {
-  const new({required this.fieldKey, required this.autofocus, super.key});
-
-  final Key fieldKey;
-  final bool autofocus;
-
-  @override
-  ConsumerState<_TopSearchField> createState() => _TopSearchFieldState();
-}
-
-class _TopSearchFieldState extends ConsumerState<_TopSearchField> {
-  final _controller = TextEditingController();
-  final _focus = FocusNode();
-
-  @override
-  void initState() {
-    super.initState();
-    // A new screen never inherits the previous screen's query.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(terminalSearchProvider.notifier).clear();
-    });
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    _focus.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    ref.listen(terminalSearchProvider, (_, next) {
-      if (next.query.isEmpty && _controller.text.isNotEmpty) {
-        _controller.clear();
-      }
-    });
-    final notifier = ref.read(terminalSearchProvider.notifier);
-    return SearchScanField(
-      key: widget.fieldKey,
-      controller: _controller,
-      focusNode: _focus,
-      autofocus: widget.autofocus,
-      hint: context.l10n.shellSearchHint,
-      onChanged: notifier.type,
-      onSubmitted: (text) {
-        notifier.submit(text);
-        _focus.requestFocus();
-      },
     );
   }
 }

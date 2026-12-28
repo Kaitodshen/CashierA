@@ -142,7 +142,12 @@ class _PinLockScreenState extends ConsumerState<PinLockScreen> {
             ),
           ),
           const SizedBox(width: AppSpacing.sm),
-          const Flexible(child: TerminalStatusChip()),
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * 0.45,
+            ),
+            child: const TerminalStatusChip(),
+          ),
           IconButton(
             tooltip: l10n.lockRefreshStaff,
             onPressed: _refreshing ? null : _refreshRoster,
@@ -253,7 +258,6 @@ class _StaffGrid extends StatelessWidget {
               : null,
           child: GlassCard(
             level: selected ? GlassLevel.solid : GlassLevel.regular,
-            radius: AppRadius.tile,
             padding: const EdgeInsets.all(AppSpacing.md),
             onTap: onSelected == null ? null : () => onSelected!(member),
             child: Column(

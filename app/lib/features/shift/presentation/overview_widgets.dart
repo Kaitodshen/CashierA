@@ -31,7 +31,7 @@ overviewNumbers(ShiftReport r) => (
   ),
 );
 
-/// Four stat cards: sales, transactions, cash in drawer, non-cash.
+/// Three stat cards: sales, transactions, cash in drawer.
 class OverviewStats extends StatelessWidget {
   const new({required this.report, super.key});
 
@@ -53,7 +53,7 @@ class OverviewStats extends StatelessWidget {
         icon: Icons.receipt_long_outlined,
         label: l10n.overviewTransactions,
         value: '${n?.orders ?? 0}',
-        tint: const Color(0xFF6366F1),
+        tint: AppColors.info,
         footnote: l10n.overviewAverage(money(n?.averageBasket)),
       ),
       StatCard(
@@ -61,23 +61,12 @@ class OverviewStats extends StatelessWidget {
         label: l10n.overviewCashInDrawer,
         value: money(n?.expectedCash),
         valueKey: const Key('shift-expected'),
-        tint: AppColors.warningText,
         footnote: l10n.overviewFloat(money(n?.openingCash)),
-      ),
-      StatCard(
-        icon: Icons.qr_code_2,
-        label: l10n.overviewNonCash,
-        value: money(n?.nonCash),
-        tint: AppColors.info,
       ),
     ];
     return LayoutBuilder(
       builder: (context, c) {
-        final perRow = c.maxWidth >= 900
-            ? 4
-            : c.maxWidth >= 520
-            ? 2
-            : 1;
+        final perRow = c.maxWidth >= 520 ? 3 : 1;
         const gap = AppSpacing.lg;
         final width = (c.maxWidth - gap * (perRow - 1)) / perRow;
         return Wrap(
@@ -175,6 +164,9 @@ class RecentOrdersCard extends ConsumerWidget {
   }
 }
 
+int _percent(int part, int total) =>
+    total == 0 ? 0 : (part * 100 / total).round();
+
 /// Totals per payment method in this shift.
 class PaymentBreakdownCard extends StatelessWidget {
   const new({required this.report, super.key});
@@ -201,28 +193,62 @@ class PaymentBreakdownCard extends StatelessWidget {
                 color: AppColors.textMuted,
               ),
             ),
-          for (final p in payments) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '${p.name} (${p.count})',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                MoneyText(p.amount),
-              ],
+          if (payments.isNotEmpty)
+            LayoutBuilder(
+              builder: (context, c) {
+                final perRow = c.maxWidth >= 460 ? 3 : 1;
+                const gap = AppSpacing.sm;
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: gap,
+                  children: [
+                    for (final p in payments)
+                      Container(
+                        width: (c.maxWidth - gap * (perRow - 1)) / perRow,
+                        padding: const EdgeInsets.all(AppSpacing.sm),
+                        decoration: BoxDecoration(
+                          color: AppColors.panel,
+                          borderRadius: BorderRadius.circular(
+                            AppRadius.control,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${p.name} (${p.count})',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelMedium,
+                                  ),
+                                ),
+                                Text(
+                                  '${_percent(p.amount.rupiah, total)}%',
+                                  style: AppTypography.monoSmall.copyWith(
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            MoneyText(p.amount, style: AppTypography.mono),
+                            const SizedBox(height: AppSpacing.sm),
+                            StockBar(
+                              fraction: total == 0
+                                  ? 0
+                                  : p.amount.rupiah / total,
+                              tone: StatusTone.primary,
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
-            const SizedBox(height: AppSpacing.xs),
-            StockBar(
-              fraction: total == 0 ? 0 : p.amount.rupiah / total,
-              tone: p.methodType == 'cash'
-                  ? StatusTone.warning
-                  : StatusTone.primary,
-            ),
-            const SizedBox(height: AppSpacing.md),
-          ],
         ],
       ),
     );

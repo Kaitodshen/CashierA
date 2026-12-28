@@ -199,7 +199,6 @@ class _TableCard extends StatelessWidget {
     );
     return GlassCard(
       level: GlassLevel.solid,
-      radius: AppRadius.tile,
       padding: const EdgeInsets.all(AppSpacing.lg),
       onTap: onTap,
       child: Column(

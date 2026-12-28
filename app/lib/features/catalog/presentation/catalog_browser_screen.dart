@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:cashiera/app/app_mode.dart';
 import 'package:cashiera/app/shell/terminal_search.dart';
+import 'package:cashiera/app/shell/terminal_search_field.dart';
 import 'package:cashiera/core/catalog/catalog_item.dart';
 import 'package:cashiera/core/catalog/catalog_sync.dart';
 import 'package:cashiera/core/design_system/tokens.dart';
@@ -119,12 +121,7 @@ class _CatalogBrowserScreenState extends ConsumerState<CatalogBrowserScreen> {
             children: [
               PageHeader(
                 title: l10n.catalogTitle,
-                status: Text(
-                  l10n.catalogHeaderCount(
-                    all.length,
-                    all.where((i) => i.isLow).length,
-                  ),
-                ),
+                subtitle: l10n.stockSubtitle,
                 actions: [
                   if (staff?.can('inventory.opname') ?? false)
                     SecondaryButton(
@@ -150,8 +147,41 @@ class _CatalogBrowserScreenState extends ConsumerState<CatalogBrowserScreen> {
                 ],
               ),
               const SizedBox(height: AppSpacing.lg),
-              GlassCard(
-                padding: const EdgeInsets.all(AppSpacing.md),
+              Row(
+                children: [
+                  for (final (i, (label, value, color)) in [
+                    (l10n.stockTotalSku, all.length, AppColors.text),
+                    (
+                      l10n.stockTotalUnits,
+                      all.fold(0, (a, i) => a + max(0, i.stock.milli)) ~/ 1000,
+                      AppColors.primary,
+                    ),
+                    (
+                      l10n.stockLowCount,
+                      all.where((i) => i.trackStock && i.isLow).length,
+                      AppColors.error,
+                    ),
+                  ].indexed) ...[
+                    if (i > 0) const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: KpiCard(
+                        label: label,
+                        value: '$value',
+                        color: color,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              const TerminalSearchField(
+                key: ValueKey('top-catalog-search'),
+                fieldKey: Key('catalog-search'),
+                autofocus: false,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Align(
+                alignment: Alignment.centerLeft,
                 child: Wrap(
                   spacing: AppSpacing.md,
                   runSpacing: AppSpacing.sm,
@@ -256,16 +286,8 @@ bool matchesStockFilter(CatalogItem i, StockFilter f) => switch (f) {
 StatusTone _stockTone(CatalogItem i) => i.stock.milli <= 0
     ? StatusTone.error
     : i.isLow
-    ? StatusTone.warning
-    : StatusTone.success;
-
-/// Fill of the stock bar: stock against three times the reorder point (a
-/// full bar is "comfortably stocked"); full when there is no reorder point.
-double _stockFraction(CatalogItem i) {
-  final reorder = i.reorderPoint?.milli ?? 0;
-  if (reorder <= 0) return i.stock.milli > 0 ? 1 : 0;
-  return i.stock.milli / (reorder * 3);
-}
+    ? StatusTone.error
+    : StatusTone.primary;
 
 class _ItemTable extends StatelessWidget {
   const new({
@@ -295,7 +317,7 @@ class _ItemTable extends StatelessWidget {
           cell: (i) => Row(
             key: Key('catalog-item-${i.sku}'),
             children: [
-              ProductThumb(name: i.productName, size: 40),
+              ProductThumb(name: i.productName, size: 44),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
@@ -308,29 +330,20 @@ class _ItemTable extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
-                    if (i.variantName != 'Default')
-                      Text(
-                        i.variantName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: muted,
-                      ),
+                    Text(
+                      [
+                        'SKU ${i.sku}',
+                        if (i.variantName != 'Default') i.variantName,
+                        ?i.barcode,
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: muted,
+                    ),
                   ],
                 ),
               ),
             ],
-          ),
-        ),
-        GlassColumn(
-          label: l10n.catalogColSku,
-          flex: 2,
-          cell: (i) => Text(
-            [i.sku, ?i.barcode].join('\n'),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: muted?.copyWith(
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
           ),
         ),
         GlassColumn(
@@ -348,27 +361,22 @@ class _ItemTable extends StatelessWidget {
           flex: 2,
           cell: (i) => !i.trackStock
               ? const Text('—')
-              : SizedBox(
-                  width: 120,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '${i.stock.toPlain()} ${i.unitCode}',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: _stockTone(i).text,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      StockBar(
-                        fraction: _stockFraction(i),
+              : Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    StatusChip(
+                      label: '${i.stock.toPlain()} ${i.unitCode}',
+                      tone: _stockTone(i),
+                    ),
+                    if (i.isLow || i.stock.milli <= 0)
+                      StatusChip(
+                        label: i.stock.milli <= 0
+                            ? l10n.stockFilterOut
+                            : l10n.stockFilterLow,
                         tone: _stockTone(i),
                       ),
-                    ],
-                  ),
+                  ],
                 ),
         ),
         GlassColumn(

@@ -130,7 +130,8 @@ GoRouter router(Ref ref) {
           ),
           GoRoute(
             path: AppRoutes.orders,
-            builder: (_, _) => const OrdersScreen(),
+            builder: (_, state) =>
+                OrdersScreen(held: state.uri.queryParameters['tab'] == 'held'),
           ),
           GoRoute(
             path: '/pos/receipt/:id',

@@ -39,7 +39,7 @@ final class SessionControllerProvider
   SessionController create() => SessionController();
 }
 
-String _$sessionControllerHash() => r'10ebae855f9bbfc1f15ae2e9626dd1a161ef787c';
+String _$sessionControllerHash() => r'd1e8a789dccd5ea7c6e1177a0e0bc7fca02f93a2';
 
 /// Decides the app mode at startup and owns the transitions: pair, unlock,
 /// lock, sign in, sign out.

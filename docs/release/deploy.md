@@ -82,6 +82,10 @@ How it works:
 
 A paid QR whose bill was never finished shows as **Dibayar, tanpa penjualan** in Pembayaran QRIS. Finish the bill on the terminal, or refund the payment from the Midtrans dashboard.
 
+Voiding a QRIS sale, or refunding it by QRIS, only changes the books. The app never sends money back. The receipt says so, and Pembayaran QRIS shows **Kembalikan Rp …** for each one: return the money from the Midtrans dashboard. The label stays after you have done it.
+
+If the internet drops while a QR is on screen, the cashier can leave it with **Tetap keluar** after a failed cancel. The QR can still be paid until it expires, and then shows as **Dibayar, tanpa penjualan**.
+
 ## 3. Build configuration
 
 Copy `app/config/prod.example.json` to `app/config/prod.json` (git-ignored) and fill it in:

@@ -1,8 +1,10 @@
 import 'package:cashiera/app/app_mode.dart';
 
-/// The five items of the terminal sidebar.
+/// The items of the terminal rail.
 enum TerminalSection {
   register(AppRoutes.sell),
+  held(AppRoutes.ordersHeld),
+  history(AppRoutes.orders),
   overview(AppRoutes.shift),
   catalog(AppRoutes.catalog),
   members(AppRoutes.customers),
@@ -14,12 +16,25 @@ enum TerminalSection {
   final String route;
 }
 
+/// The items of the bottom bar on phones; held orders and the history are
+/// behind the top bar's button there.
+const List<TerminalSection> phoneSections = [
+  TerminalSection.register,
+  TerminalSection.overview,
+  TerminalSection.catalog,
+  TerminalSection.members,
+  TerminalSection.settings,
+];
+
 bool _under(String location, String route) =>
     location == route || location.startsWith('$route/');
 
 /// The sidebar item to highlight for [location]; null when none fits
-/// (the kitchen display).
-TerminalSection? terminalSectionFor(String location) {
+/// (the kitchen display). [held]: the orders screen shows the held ones.
+TerminalSection? terminalSectionFor(String location, {bool held = false}) {
+  if (_under(location, AppRoutes.orders)) {
+    return held ? TerminalSection.held : TerminalSection.history;
+  }
   if (_under(location, AppRoutes.shift)) return TerminalSection.overview;
   if (_under(location, AppRoutes.catalog) ||
       _under(location, AppRoutes.opname)) {
@@ -32,7 +47,6 @@ TerminalSection? terminalSectionFor(String location) {
   const register = [
     AppRoutes.sell,
     AppRoutes.pay,
-    AppRoutes.orders,
     AppRoutes.tables,
     '/pos/receipt',
     '/pos/refund',
@@ -42,10 +56,6 @@ TerminalSection? terminalSectionFor(String location) {
   }
   return null;
 }
-
-/// Whether the top bar shows the search-and-scan field.
-bool showsSearch(String location) =>
-    location == AppRoutes.sell || location == AppRoutes.catalog;
 
 /// The count on the Held Orders pill: nothing at zero, `99+` above 99.
 String heldBadge(int count) {

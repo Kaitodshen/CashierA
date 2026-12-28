@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:cashiera/app/app_mode.dart';
 import 'package:cashiera/core/catalog/catalog_item.dart';
 import 'package:cashiera/core/database/app_database.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
@@ -22,6 +23,12 @@ String? _storeId(Ref ref) => ref.watch(
 
 // Written by hand: riverpod_generator cannot name Drift row types.
 
+/// The categories in display order, for the filter tabs and product colours.
+final StreamProvider<List<CatalogCategory>> sellCategoriesProvider =
+    StreamProvider.autoDispose(
+      (ref) => ref.watch(terminalCatalogProvider).watchCategories(),
+    );
+
 /// The terminal's open shift, or null.
 final StreamProvider<ShiftRow?> openShiftProvider =
     StreamProvider.autoDispose<ShiftRow?>((ref) {
@@ -34,6 +41,14 @@ final StreamProvider<List<LocalOrderRow>> heldOrdersProvider =
     StreamProvider.autoDispose<List<LocalOrderRow>>(
       (ref) => ref.watch(orderServiceProvider).watch(statuses: {'held'}),
     );
+
+/// How many products are at or under their reorder point.
+final StreamProvider<int> lowStockProvider = StreamProvider.autoDispose<int>(
+  (ref) => ref
+      .watch(terminalCatalogProvider)
+      .watchItems()
+      .map((items) => items.where((i) => i.trackStock && i.isLow).length),
+);
 
 /// Today's bills (store-local day), newest first.
 final StreamProvider<List<LocalOrderRow>> todaysOrdersProvider =
@@ -183,6 +198,11 @@ class CartController extends _$CartController {
     );
   }
 
+  /// The note on the whole bill; empty removes it.
+  void setNote(String note) => state = note.trim().isEmpty
+      ? state.copyWith(clearNote: true)
+      : state.copyWith(note: note);
+
   void setVoucher(String? code) => state = code == null
       ? state.copyWith(clearVoucher: true, clearApproval: true)
       : state.copyWith(
@@ -201,6 +221,16 @@ class CartController extends _$CartController {
     if (state.gatewayTenders.isNotEmpty) return;
     state = Cart.fromJson(
       (jsonDecode(order.cartJson) as Map).cast<String, dynamic>(),
+    );
+  }
+
+  /// Takes over the number and version [held] got when it was saved while it
+  /// stays on screen.
+  void saved(Cart held) {
+    if (state.orderId != held.orderId) return;
+    state = state.copyWith(
+      orderNumber: held.orderNumber,
+      version: held.version,
     );
   }
 
@@ -301,3 +331,45 @@ SaleContext? saleContext(Ref ref) {
     shiftId: ref.watch(openShiftProvider).value?.id,
   );
 }
+
+/// The payment methods offered on the order panel; the payment screen has
+/// them all.
+List<PaymentOption> quickTenders(PosConfig? config) =>
+    (config?.paymentOptions ?? const <PaymentOption>[])
+        .where((o) => o.kind != TenderKind.kasbon)
+        .take(3)
+        .toList();
+
+/// The method and cash picked on the order panel before paying. A null
+/// method is the first one offered, null cash the exact amount. Starts over
+/// with every bill.
+class TenderChoice extends Notifier<({String? methodId, int? cash})> {
+  @override
+  ({String? methodId, int? cash}) build() {
+    ref.watch(cartControllerProvider.select((c) => c.orderId));
+    return (methodId: null, cash: null);
+  }
+
+  void pick(String methodId) => state = (methodId: methodId, cash: null);
+
+  void setCash(int? amount) => state = (methodId: state.methodId, cash: amount);
+
+  /// The method in use among [offered].
+  PaymentOption? methodOf(List<PaymentOption> offered) =>
+      offered.where((o) => o.id == state.methodId).firstOrNull ??
+      offered.firstOrNull;
+
+  /// The payment screen with this choice filled in.
+  String route() {
+    final method = methodOf(quickTenders(ref.read(posConfigProvider).value));
+    return AppRoutes.payWith(
+      methodId: method?.id,
+      amount: method?.kind == TenderKind.cash ? state.cash : null,
+    );
+  }
+}
+
+final tenderChoiceProvider =
+    NotifierProvider<TenderChoice, ({String? methodId, int? cash})>(
+      TenderChoice.new,
+    );

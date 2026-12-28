@@ -138,15 +138,18 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
     if (_busy) return;
     final l10n = context.l10n;
     final gateway = ref.read(paymentGatewayProvider);
-    final ctx = ref.read(saleContextProvider);
-    if (gateway == null || ctx == null) return;
+    if (gateway == null) return;
     if (amount <= 0 || amount > remaining) {
       AppToast.error(context, l10n.payInvalidAmount);
       return;
     }
-    final cart = ref.read(cartControllerProvider);
     setState(() => _busy = true);
     try {
+      // Before the customer pays, so nothing can stop the bill afterwards.
+      if (!await ensureDiscountApproval(context, ref) || !mounted) return;
+      final ctx = ref.read(saleContextProvider);
+      if (ctx == null) return;
+      final cart = ref.read(cartControllerProvider);
       final paid = await showQrisDialog(
         context,
         gateway: gateway,
@@ -175,8 +178,33 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
         _method = null;
       });
       AppToast.success(context, l10n.qrisPaid(paid.amount.format()));
+      await _savePaidBill();
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Holds the bill as soon as its QRIS money arrived: if the app closes now,
+  /// the payment is still on the bill in the Held list.
+  Future<void> _savePaidBill() async {
+    final l10n = context.l10n;
+    final ctx = ref.read(saleContextProvider);
+    final bill = ref.read(currentBillProvider(discountLabels(l10n)));
+    final cart = ref.read(cartControllerProvider);
+    if (ctx == null || bill == null) return;
+    final cartController = ref.read(cartControllerProvider.notifier);
+    final sync = ref.read(syncSchedulerProvider.notifier);
+    try {
+      final held = await ref
+          .read(orderServiceProvider)
+          .hold(cart: cart, bill: bill, ctx: ctx);
+      cartController.saved(held);
+      sync.syncNow().ignore();
+    } on Exception catch (e) {
+      // The payment stays on the bill on screen.
+      if (mounted) {
+        AppToast.error(context, l10n.qrisNotSaved(posErrorText(l10n, e)));
+      }
     }
   }
 
@@ -339,6 +367,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
           PrimaryButton(
             key: const Key('pay-finish'),
             expand: true,
+            pay: true,
             icon: Icons.check_circle_outline,
             onPressed: settlement.isComplete && !_busy ? _finish : null,
             label: l10n.payFinish,
@@ -487,7 +516,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
   }
 }
 
-/// A payment method as a glass tile; the selected one is soft rose.
+/// A payment method tile; the selected one is on the soft primary tone.
 class _MethodTile extends StatelessWidget {
   const new({
     required this.option,
@@ -506,9 +535,7 @@ class _MethodTile extends StatelessWidget {
     return Opacity(
       opacity: onTap == null ? 0.5 : 1,
       child: Material(
-        color: selected
-            ? AppColors.primarySoft
-            : AppColors.white.withValues(alpha: 0.6),
+        color: selected ? AppColors.primarySoft : AppColors.white,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.control),
           side: BorderSide(

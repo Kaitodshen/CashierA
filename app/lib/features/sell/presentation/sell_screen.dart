@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:cashiera/app/app_mode.dart';
 import 'package:cashiera/app/shell/terminal_search.dart';
+import 'package:cashiera/app/shell/terminal_search_field.dart';
 import 'package:cashiera/core/catalog/catalog_item.dart';
 import 'package:cashiera/core/design_system/tokens.dart';
 import 'package:cashiera/core/design_system/widgets/buttons.dart';
@@ -26,8 +28,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 /// Below this content width the bill moves into a sheet behind a bottom bar.
-/// Measured inside the terminal shell, so a 1280 px tablet (1040 px next to
-/// the sidebar) keeps both panes.
+/// Measured inside the terminal shell, next to the sidebar.
 const _twoPaneWidth = 760.0;
 
 /// Category filter value for the store's favorites.
@@ -64,6 +65,26 @@ sellItemsProvider = StreamProvider.autoDispose<List<CatalogItem>>((ref) {
             : items,
       );
 });
+
+enum SellSort { name, stock, priceDesc, priceAsc }
+
+enum SellView { large, small, list }
+
+/// How the products are sorted and drawn; kept while the app runs.
+class SellLayout extends Notifier<({SellSort sort, SellView view})> {
+  @override
+  ({SellSort sort, SellView view}) build() =>
+      (sort: SellSort.name, view: SellView.large);
+
+  void setSort(SellSort sort) => state = (sort: sort, view: state.view);
+
+  void setView(SellView view) => state = (sort: state.sort, view: view);
+}
+
+final sellLayoutProvider =
+    NotifierProvider<SellLayout, ({SellSort sort, SellView view})>(
+      SellLayout.new,
+    );
 
 /// Adds [item] to the bill: asks for modifiers or a weight first when the
 /// product needs them.
@@ -115,13 +136,20 @@ class SellScreen extends ConsumerWidget {
       AsyncData(value: null) => const _OpenShiftPanel(),
       AsyncData() => LayoutBuilder(
         builder: (context, c) => c.maxWidth >= _twoPaneWidth
-            ? const Row(
+            ? Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(child: _ProductPane()),
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(0, 16, 16, 16),
-                    child: SizedBox(width: 420, child: CartPanel()),
+                  const Expanded(child: _ProductPane()),
+                  // Five of the twelve columns.
+                  Container(
+                    width: max(360, (c.maxWidth - 3 * AppSpacing.lg) * 5 / 12),
+                    margin: const EdgeInsets.fromLTRB(
+                      0,
+                      AppSpacing.lg,
+                      AppSpacing.lg,
+                      AppSpacing.lg,
+                    ),
+                    child: const CartPanel(),
                   ),
                 ],
               )
@@ -188,183 +216,151 @@ class _ProductPaneState extends ConsumerState<_ProductPane> {
       }
     });
     final query = ref.watch(sellQueryProvider);
-    final categories = ref.watch(_categoriesProvider).value ?? const [];
+    final categories = ref.watch(sellCategoriesProvider).value ?? const [];
     final items = ref.watch(sellItemsProvider);
-    final categoryNames = {for (final c in categories) c.id: c.name};
+    final layout = ref.watch(sellLayoutProvider);
+    final layoutNotifier = ref.read(sellLayoutProvider.notifier);
+    final inCart = <String, int>{};
+    for (final l in ref.watch(cartControllerProvider).lines) {
+      inCart[l.variantId] = (inCart[l.variantId] ?? 0) + l.quantity.milli;
+    }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.lg,
-            AppSpacing.lg,
-            AppSpacing.sm,
-          ),
-          child: ChipTabs<String?>(
-            items: [
-              (null, l10n.catalogAll),
-              (favoritesFilter, l10n.sellFavorites),
-              for (final c in categories) (c.id, c.name),
-            ],
-            selected: query.categoryId,
-            onSelected: ref.read(sellQueryProvider.notifier).setCategory,
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.sm,
-            AppSpacing.lg,
-            0,
-          ),
-          child: Row(
-            children: [
-              Flexible(
-                child: Text(
-                  l10n.sellItemsTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.headlineMedium,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              StatusChip(label: l10n.sellItemsCount(items.value?.length ?? 0)),
-            ],
-          ),
-        ),
-        Expanded(
-          child: switch (items) {
-            AsyncData(value: final list) when list.isEmpty => EmptyState(
-              icon: Icons.inventory_2_outlined,
-              message: l10n.catalogNoMatch,
-            ),
-            AsyncData(value: final list) => GridView.builder(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 220,
-                mainAxisExtent: 268,
-                crossAxisSpacing: AppSpacing.lg,
-                mainAxisSpacing: AppSpacing.lg,
-              ),
-              itemCount: list.length,
-              itemBuilder: (context, i) => _ProductTile(
-                item: list[i],
-                category: categoryNames[list[i].categoryId],
-              ),
-            ),
-            AsyncError(:final error) => Center(
-              child: Text(l10n.commonError('$error')),
-            ),
-            _ => const Center(child: CircularProgressIndicator()),
-          },
-        ),
-      ],
+    List<CatalogItem> sorted(List<CatalogItem> list) => switch (layout.sort) {
+      SellSort.name => list,
+      SellSort.stock => [
+        ...list,
+      ]..sort((a, b) => b.stock.milli.compareTo(a.stock.milli)),
+      SellSort.priceDesc => [
+        ...list,
+      ]..sort((a, b) => b.price.rupiah.compareTo(a.price.rupiah)),
+      SellSort.priceAsc => [
+        ...list,
+      ]..sort((a, b) => a.price.rupiah.compareTo(b.price.rupiah)),
+    };
+
+    const search = TerminalSearchField(
+      key: ValueKey('top-sell-search'),
+      fieldKey: Key('sell-search'),
+      autofocus: true,
     );
-  }
-}
-
-final StreamProvider<List<CatalogCategory>> _categoriesProvider =
-    StreamProvider.autoDispose(
-      (ref) => ref.watch(terminalCatalogProvider).watchCategories(),
+    final sort = _SortPill(
+      sort: layout.sort,
+      onSelected: layoutNotifier.setSort,
+    );
+    final view = _ViewToggle(
+      view: layout.view,
+      onSelected: layoutNotifier.setView,
     );
 
-class _ProductTile extends ConsumerWidget {
-  const new({required this.item, this.category});
+    Widget tile(CatalogItem item) => _ProductTile(
+      item: item,
+      inCart: Qty(inCart[item.variantId] ?? 0),
+      view: layout.view,
+    );
 
-  final CatalogItem item;
-  final String? category;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final l10n = context.l10n;
-    final add = item.isAvailable ? () => addToCart(context, ref, item) : null;
-    final badge = !item.isAvailable
-        ? StatusChip(label: l10n.sellUnavailable)
-        : item.trackStock
-        ? StatusChip(
-            label: l10n.sellStockBadge(item.stock.toPlain()),
-            tone: item.isLow ? StatusTone.warning : StatusTone.neutral,
-          )
-        : null;
-    return GlassCard(
-      key: Key('sell-item-${item.sku}'),
-      radius: AppRadius.tile,
-      padding: const EdgeInsets.all(AppSpacing.md),
-      onTap: add,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    const side = EdgeInsets.symmetric(horizontal: AppSpacing.lg);
+    return LayoutBuilder(
+      builder: (context, c) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            height: 104,
-            child: Stack(
-              fit: StackFit.expand,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.lg,
+              AppSpacing.lg,
+              AppSpacing.sm,
+            ),
+            child: c.maxWidth >= 560
+                ? Row(
+                    children: [
+                      const Expanded(child: search),
+                      const SizedBox(width: AppSpacing.sm),
+                      sort,
+                      const SizedBox(width: AppSpacing.sm),
+                      view,
+                    ],
+                  )
+                : search,
+          ),
+          Padding(
+            padding: side,
+            child: Row(
               children: [
-                ProductThumb(name: item.productName, fill: true),
-                if (badge != null) Positioned(left: 6, top: 6, child: badge),
+                Expanded(
+                  child: ChipTabs<String?>(
+                    items: [
+                      (null, l10n.catalogAll),
+                      for (final c in categories) (c.id, c.name),
+                      (favoritesFilter, l10n.sellFavorites),
+                    ],
+                    selected: query.categoryId,
+                    onSelected: ref
+                        .read(sellQueryProvider.notifier)
+                        .setCategory,
+                  ),
+                ),
+                if (c.maxWidth < 560) ...[
+                  const SizedBox(width: AppSpacing.sm),
+                  _SortPill(
+                    sort: layout.sort,
+                    onSelected: layoutNotifier.setSort,
+                    compact: true,
+                  ),
+                ],
               ],
             ),
           ),
-          const SizedBox(height: AppSpacing.md),
-          SizedBox(
-            height: 14,
-            child: Text(
-              (category ?? '').toUpperCase(),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: AppColors.primary,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.8,
-              ),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.xs),
+          const SizedBox(height: AppSpacing.sm),
           Expanded(
-            child: Text(
-              item.displayName,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleSmall,
-            ),
-          ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      l10n.sellPriceLabel,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        item.allowDecimal
-                            ? '${item.price.format()}/${item.unitCode}'
-                            : item.price.format(),
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: AppTypography.tabular,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+            child: switch (items) {
+              AsyncData(value: final list) when list.isEmpty => EmptyState(
+                icon: Icons.inventory_2_outlined,
+                message: l10n.catalogNoMatch,
               ),
-              _AddButton(
-                key: Key('sell-add-${item.sku}'),
-                tooltip: l10n.sellAddTooltip,
-                onTap: add,
+              AsyncData(:final value) => () {
+                final list = sorted(value);
+                const padding = EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  0,
+                  AppSpacing.lg,
+                  AppSpacing.lg,
+                );
+                if (layout.view == SellView.list) {
+                  return ListView.separated(
+                    padding: padding,
+                    itemCount: list.length,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: AppSpacing.xs),
+                    itemBuilder: (_, i) => tile(list[i]),
+                  );
+                }
+                final small = layout.view == SellView.small;
+                final gap = small ? AppSpacing.sm : AppSpacing.lg;
+                final width = c.maxWidth - 2 * AppSpacing.lg;
+                return GridView.builder(
+                  padding: padding,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: max(
+                      2,
+                      (width + gap) ~/ ((small ? 132 : 150) + gap),
+                    ),
+                    crossAxisSpacing: gap,
+                    mainAxisSpacing: gap,
+                    // Picture, paddings and the add button, then the texts.
+                    mainAxisExtent:
+                        (small ? 96 : 128) +
+                        64 +
+                        MediaQuery.textScalerOf(context).scale(62),
+                  ),
+                  itemCount: list.length,
+                  itemBuilder: (_, i) => tile(list[i]),
+                );
+              }(),
+              AsyncError(:final error) => Center(
+                child: Text(l10n.commonError('$error')),
               ),
-            ],
+              _ => const Center(child: CircularProgressIndicator()),
+            },
           ),
         ],
       ),
@@ -372,51 +368,365 @@ class _ProductTile extends ConsumerWidget {
   }
 }
 
-/// The rose square + on a product tile (40 dp inside a 48 dp hit area).
-class _AddButton extends StatelessWidget {
-  const new({required this.tooltip, required this.onTap, super.key});
+String _sortLabel(AppLocalizations l10n, SellSort s) => switch (s) {
+  SellSort.name => l10n.sellSortName,
+  SellSort.stock => l10n.sellSortStock,
+  SellSort.priceDesc => l10n.sellSortPriceDesc,
+  SellSort.priceAsc => l10n.sellSortPriceAsc,
+};
 
-  final String tooltip;
-  final VoidCallback? onTap;
+class _SortPill extends StatelessWidget {
+  const new({
+    required this.sort,
+    required this.onSelected,
+    this.compact = false,
+  });
+
+  final SellSort sort;
+  final ValueChanged<SellSort> onSelected;
+
+  /// Only the icon, where room is short.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(AppRadius.control - 2);
-    return Tooltip(
-      message: tooltip,
-      child: InkResponse(
-        onTap: onTap,
-        radius: 28,
-        child: SizedBox.square(
-          dimension: AppSizes.minTouch,
-          child: Center(
-            child: Opacity(
-              opacity: onTap == null ? 0.4 : 1,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: radius,
-                  gradient: const LinearGradient(
-                    colors: [AppColors.primary, AppColors.primaryPressed],
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.primary.withValues(alpha: 0.3),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
+    final l10n = context.l10n;
+    return PopupMenuButton<SellSort>(
+      key: const Key('sell-sort'),
+      tooltip: l10n.sellSort,
+      initialValue: sort,
+      onSelected: onSelected,
+      itemBuilder: (_) => [
+        for (final s in SellSort.values)
+          PopupMenuItem(value: s, child: Text(_sortLabel(l10n, s))),
+      ],
+      child: Container(
+        height: compact ? 40 : 48,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+        decoration: BoxDecoration(
+          color: AppColors.white,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(color: AppColors.hairline),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.sort, size: 18, color: AppColors.textSecondary),
+            if (!compact) ...[
+              const SizedBox(width: AppSpacing.xs),
+              Text(
+                _sortLabel(l10n, sort),
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ViewToggle extends StatelessWidget {
+  const new({required this.view, required this.onSelected});
+
+  final SellView view;
+  final ValueChanged<SellView> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        border: Border.all(color: AppColors.hairline),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (v, icon, label) in [
+            (SellView.large, Icons.grid_view, l10n.sellViewLarge),
+            (SellView.small, Icons.apps, l10n.sellViewSmall),
+            (SellView.list, Icons.view_list, l10n.sellViewList),
+          ])
+            Tooltip(
+              message: label,
+              child: Semantics(
+                button: true,
+                selected: v == view,
+                child: Material(
+                  key: Key('sell-view-${v.name}'),
+                  color: v == view ? AppColors.primary : Colors.transparent,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => onSelected(v),
+                    child: SizedBox.square(
+                      dimension: 40,
+                      child: Icon(
+                        icon,
+                        size: 18,
+                        color: v == view
+                            ? AppColors.white
+                            : AppColors.textSecondary,
+                      ),
                     ),
-                  ],
-                ),
-                child: const SizedBox.square(
-                  dimension: 40,
-                  child: Icon(Icons.add, color: AppColors.white),
+                  ),
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A product card: picture, name, stock, price. Tap anywhere to add.
+class _ProductTile extends ConsumerWidget {
+  const new({required this.item, required this.inCart, required this.view});
+
+  final CatalogItem item;
+
+  /// How much of it is on the bill.
+  final Qty inCart;
+  final SellView view;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = Theme.of(context).textTheme;
+    final l10n = context.l10n;
+    final muted = AppTypography.monoSmall.copyWith(color: AppColors.textMuted);
+    final added = inCart.milli > 0;
+    final low = item.isAvailable && item.trackStock && item.isLow;
+    final spec = item.variantName == 'Default'
+        ? 'SKU ${item.sku}'
+        : item.variantName;
+    final stock = item.trackStock
+        ? '${item.stock.toPlain()} ${item.unitCode}'
+        : null;
+    final price = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text(
+        item.allowDecimal
+            ? '${item.price.format()}/${item.unitCode}'
+            : item.price.format(),
+        style: text.titleMedium?.copyWith(
+          fontFamily: AppFonts.headline,
+          color: AppColors.primary,
+          fontFeatures: AppTypography.tabular,
+        ),
+      ),
+    );
+    final countPill = _Pill(
+      key: Key('sell-in-cart-${item.sku}'),
+      label: '${inCart.toPlain()}x',
+      color: AppColors.primary,
+      style: AppTypography.monoSmall.copyWith(color: AppColors.white),
+    );
+    final notePill = !item.isAvailable
+        ? _Pill(
+            label: l10n.sellUnavailable,
+            color: AppColors.panelHigh,
+            style: text.labelSmall?.copyWith(color: AppColors.textSecondary),
+          )
+        : low
+        ? _Pill(
+            label: l10n.sellStockLow(item.stock.toPlain()),
+            color: AppColors.errorSoft,
+            style: text.labelSmall?.copyWith(color: AppColors.onErrorSoft),
+          )
+        : item.favoriteOrder != null
+        ? _Pill(
+            label: l10n.sellFavorites,
+            color: AppColors.primarySoft,
+            style: text.labelSmall?.copyWith(color: AppColors.onPrimarySoft),
+          )
+        : null;
+
+    final content = view == SellView.list
+        ? Padding(
+            padding: const EdgeInsets.all(AppSpacing.sm),
+            child: Row(
+              children: [
+                ProductThumb(name: item.productName, size: 48),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.productName,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.titleMedium,
+                      ),
+                      Text(
+                        [spec, ?stock].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: muted,
+                      ),
+                    ],
+                  ),
+                ),
+                if (added) ...[const SizedBox(width: AppSpacing.sm), countPill],
+                if (notePill != null) ...[
+                  const SizedBox(width: AppSpacing.sm),
+                  notePill,
+                ],
+                const SizedBox(width: AppSpacing.md),
+                price,
+              ],
+            ),
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: view == SellView.small ? 96 : 128,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ProductThumb(name: item.productName, fill: true),
+                    Positioned(
+                      left: AppSpacing.sm,
+                      right: AppSpacing.sm,
+                      top: AppSpacing.sm,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (added) countPill,
+                          const SizedBox(width: AppSpacing.xs),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.topRight,
+                              child: notePill,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.sm),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        item.productName,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.titleMedium?.copyWith(height: 1.3),
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              spec,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: muted,
+                            ),
+                          ),
+                          if (stock != null) ...[
+                            const SizedBox(width: AppSpacing.xs),
+                            Text(stock, style: muted),
+                          ],
+                        ],
+                      ),
+                      const Spacer(),
+                      Row(
+                        children: [
+                          Expanded(child: price),
+                          const SizedBox(width: AppSpacing.xs),
+                          Container(
+                            key: Key('sell-add-${item.sku}'),
+                            width: 32,
+                            height: 32,
+                            decoration: const BoxDecoration(
+                              color: AppColors.primarySoft,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.add,
+                              size: 18,
+                              color: AppColors.onPrimarySoft,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+
+    final radius = view == SellView.list ? AppRadius.control : AppRadius.tile;
+    return Semantics(
+      button: true,
+      enabled: item.isAvailable,
+      hint: l10n.sellAddTooltip,
+      child: Opacity(
+        opacity: item.isAvailable ? 1 : 0.55,
+        child: Material(
+          key: Key('sell-item-${item.sku}'),
+          color: AppColors.white,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(radius),
+            side: BorderSide(
+              color: added ? AppColors.primary : AppColors.hairline,
+            ),
+          ),
+          child: InkWell(
+            onTap: item.isAvailable
+                ? () => addToCart(context, ref, item)
+                : null,
+            child: content,
           ),
         ),
       ),
     );
   }
+}
+
+class _Pill extends StatelessWidget {
+  const new({
+    required this.label,
+    required this.color,
+    required this.style,
+    super.key,
+  });
+
+  final String label;
+  final Color color;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(
+      horizontal: AppSpacing.sm,
+      vertical: AppSpacing.xs,
+    ),
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: BorderRadius.circular(AppRadius.pill),
+    ),
+    child: Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    ),
+  );
 }
 
 /// Phone layout: totals and the pay button, the bill opens in a sheet.
@@ -429,11 +739,9 @@ class _CartBar extends ConsumerWidget {
     final cart = ref.watch(cartControllerProvider);
     final bill = ref.watch(currentBillProvider(discountLabels(l10n)));
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: AppColors.white.withValues(alpha: 0.7),
-        border: Border(
-          top: BorderSide(color: AppColors.white.withValues(alpha: 0.9)),
-        ),
+      decoration: const BoxDecoration(
+        color: AppColors.white,
+        border: Border(top: BorderSide(color: AppColors.hairline)),
       ),
       child: SafeArea(
         top: false,
@@ -444,6 +752,16 @@ class _CartBar extends ConsumerWidget {
               Expanded(
                 child: TextButton.icon(
                   key: const Key('sell-open-cart'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.text,
+                    alignment: Alignment.centerLeft,
+                    textStyle: const TextStyle(
+                      fontFamily: AppFonts.headline,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: AppTypography.tabular,
+                    ),
+                  ),
                   onPressed: () => showGlassSheet<void>(
                     context,
                     // Over the shell's bottom bar, not inside it.
@@ -453,7 +771,7 @@ class _CartBar extends ConsumerWidget {
                       child: const CartPanel(inSheet: true),
                     ),
                   ),
-                  icon: const Icon(Icons.shopping_basket_outlined),
+                  icon: const Icon(Icons.shopping_bag_outlined),
                   label: Text(
                     l10n.sellCartSummary(
                       cart.itemCount,

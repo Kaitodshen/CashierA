@@ -1,12 +1,11 @@
 import 'package:cashiera/core/design_system/tokens.dart';
-import 'package:cashiera/core/design_system/widgets/glass.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 
 /// Sidebar widths of both shells.
 abstract final class SidebarWidth {
   static const expanded = 240.0;
-  static const collapsed = 72.0;
+  static const collapsed = 80.0;
 }
 
 /// The CashierA logo tile at the top of a sidebar.
@@ -26,20 +25,9 @@ class LogoTile extends StatelessWidget {
       height: 44,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(AppRadius.control),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFF43F5E), AppColors.primaryPressed],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.3),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        color: AppColors.primary,
       ),
-      child: const Icon(Icons.storefront, color: AppColors.white),
+      child: const Icon(Icons.point_of_sale, color: AppColors.white),
     );
     if (collapsed) {
       return Column(
@@ -59,9 +47,10 @@ class LogoTile extends StatelessWidget {
               Text(
                 l10n.appTitle,
                 style: const TextStyle(
-                  fontWeight: FontWeight.w700,
+                  fontFamily: AppFonts.headline,
+                  fontWeight: FontWeight.w600,
                   fontSize: 18,
-                  color: AppColors.textStrong,
+                  color: AppColors.text,
                 ),
               ),
               Text(
@@ -71,8 +60,8 @@ class LogoTile extends StatelessWidget {
                 style: const TextStyle(
                   fontFamily: AppFonts.label,
                   fontWeight: FontWeight.w500,
-                  fontSize: 11,
-                  color: AppColors.textSecondary,
+                  fontSize: 12,
+                  color: AppColors.textMuted,
                 ),
               ),
             ],
@@ -84,7 +73,8 @@ class LogoTile extends StatelessWidget {
   }
 }
 
-/// One sidebar destination. Selected: rose gradient pill, white text.
+/// One sidebar destination; the selected one is blue. In the rail the label
+/// sits under the icon.
 class SidebarItem extends StatelessWidget {
   const new({
     required this.icon,
@@ -92,11 +82,23 @@ class SidebarItem extends StatelessWidget {
     required this.selected,
     required this.onTap,
     required this.collapsed,
+    this.shortLabel,
+    this.badge = '',
+    this.alert = false,
     super.key,
   });
 
   final IconData icon;
   final String label;
+
+  /// For the narrow rail; defaults to [label].
+  final String? shortLabel;
+
+  /// A count in the corner of the rail item; empty for none.
+  final String badge;
+
+  /// The badge warns (red) instead of only counting.
+  final bool alert;
   final bool selected;
   final VoidCallback onTap;
   final bool collapsed;
@@ -109,60 +111,74 @@ class SidebarItem extends StatelessWidget {
       duration: AppMotion.fast,
       decoration: BoxDecoration(
         borderRadius: radius,
-        gradient: selected
-            ? const LinearGradient(
-                colors: [AppColors.primary, AppColors.primaryPressed],
-              )
-            : null,
-        boxShadow: selected
-            ? [
-                BoxShadow(
-                  color: AppColors.primary.withValues(alpha: 0.28),
-                  blurRadius: 14,
-                  offset: const Offset(0, 5),
-                ),
-              ]
-            : null,
+        color: selected ? AppColors.primary : null,
       ),
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
           borderRadius: radius,
           onTap: onTap,
-          child: SizedBox(
-            height: AppSizes.minTouch,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: collapsed ? 0 : AppSpacing.lg,
-              ),
-              child: Row(
-                mainAxisAlignment: collapsed
-                    ? MainAxisAlignment.center
-                    : MainAxisAlignment.start,
-                children: [
-                  Icon(icon, color: color, size: 22),
-                  if (!collapsed) ...[
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: AppFonts.label,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          fontSize: 15,
-                          color: color,
+          child: collapsed
+              ? SizedBox(
+                  height: 56,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Badge(
+                        isLabelVisible: badge.isNotEmpty,
+                        label: Text(badge),
+                        backgroundColor: alert
+                            ? AppColors.errorSoft
+                            : AppColors.tertiaryContainer,
+                        textColor: alert
+                            ? AppColors.onErrorSoft
+                            : AppColors.onTertiaryContainer,
+                        child: Icon(icon, color: color, size: 24),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          shortLabel ?? label,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontFamily: AppFonts.label,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12,
+                            color: color,
+                          ),
                         ),
                       ),
+                    ],
+                  ),
+                )
+              : SizedBox(
+                  height: AppSizes.minTouch,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.lg,
                     ),
-                  ],
-                ],
-              ),
-            ),
-          ),
+                    child: Row(
+                      children: [
+                        Icon(icon, color: color, size: 22),
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: AppFonts.label,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 15,
+                              color: color,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
         ),
       ),
     );
@@ -190,30 +206,38 @@ class AppSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final width = collapsed ? SidebarWidth.collapsed : SidebarWidth.expanded;
     return AnimatedContainer(
       duration: AppMotion.normal,
-      width: collapsed ? SidebarWidth.collapsed : SidebarWidth.expanded,
-      decoration: BoxDecoration(
-        color: AppColors.white.withValues(alpha: 0.16),
-        border: Border(
-          right: BorderSide(color: AppColors.white.withValues(alpha: 0.7)),
-        ),
+      width: width,
+      decoration: const BoxDecoration(
+        color: AppColors.white,
+        border: Border(right: BorderSide(color: AppColors.hairline)),
       ),
-      child: SafeArea(
-        right: false,
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: collapsed ? AppSpacing.sm : AppSpacing.md,
-            vertical: AppSpacing.lg,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              LogoTile(collapsed: collapsed, trailing: toggle),
-              const SizedBox(height: AppSpacing.xl),
-              Expanded(child: ListView(children: items)),
-              if (footer != null && !collapsed) footer!,
-            ],
+      clipBehavior: Clip.hardEdge,
+      // Laid out at its final width: the edge slides over the content.
+      child: OverflowBox(
+        alignment: Alignment.centerLeft,
+        minWidth: width,
+        maxWidth: width,
+        child: SafeArea(
+          right: false,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: collapsed ? AppSpacing.sm : AppSpacing.md,
+              vertical: AppSpacing.lg,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (!collapsed) ...[
+                  LogoTile(collapsed: collapsed, trailing: toggle),
+                  const SizedBox(height: AppSpacing.xl),
+                ],
+                Expanded(child: ListView(children: items)),
+                if (footer != null && !collapsed) footer!,
+              ],
+            ),
           ),
         ),
       ),
@@ -236,9 +260,7 @@ class SidebarFooterCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GlassCard(
-      level: GlassLevel.solid,
-      radius: AppRadius.control,
+    return Padding(
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Row(
         children: [
@@ -262,7 +284,7 @@ class SidebarFooterCard extends StatelessWidget {
                   style: const TextStyle(
                     fontFamily: AppFonts.label,
                     fontWeight: FontWeight.w600,
-                    fontSize: 12,
+                    fontSize: 13,
                     color: AppColors.text,
                   ),
                 ),
@@ -272,8 +294,8 @@ class SidebarFooterCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontFamily: AppFonts.label,
-                    fontSize: 11,
-                    color: AppColors.textSecondary,
+                    fontSize: 12,
+                    color: AppColors.textMuted,
                   ),
                 ),
               ],

@@ -3,7 +3,7 @@ import 'package:cashiera/core/design_system/widgets/glass.dart';
 import 'package:cashiera_core/cashiera_core.dart';
 import 'package:flutter/material.dart';
 
-/// The glass header of every page: title, subtitle, a status line and
+/// The header of every page: title, subtitle, a status line and
 /// actions. Actions move under the title below 720 px.
 class PageHeader extends StatelessWidget {
   const new({
@@ -31,7 +31,7 @@ class PageHeader extends StatelessWidget {
           const SizedBox(height: AppSpacing.xs),
           Text(
             subtitle!,
-            style: theme.textTheme.bodyLarge?.copyWith(
+            style: theme.textTheme.bodyMedium?.copyWith(
               color: AppColors.textMuted,
             ),
           ),
@@ -39,12 +39,14 @@ class PageHeader extends StatelessWidget {
         if (status != null) ...[const SizedBox(height: AppSpacing.sm), status!],
       ],
     );
-    final buttons = Wrap(
+    Widget buttons(WrapAlignment alignment) => Wrap(
+      alignment: alignment,
       spacing: AppSpacing.sm,
       runSpacing: AppSpacing.sm,
       children: actions,
     );
-    return GlassCard(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: LayoutBuilder(
         builder: (context, c) => c.maxWidth < 720 || actions.isEmpty
             ? Column(
@@ -53,7 +55,7 @@ class PageHeader extends StatelessWidget {
                   texts,
                   if (actions.isNotEmpty) ...[
                     const SizedBox(height: AppSpacing.lg),
-                    buttons,
+                    buttons(WrapAlignment.start),
                   ],
                 ],
               )
@@ -62,7 +64,7 @@ class PageHeader extends StatelessWidget {
                 children: [
                   Expanded(child: texts),
                   const SizedBox(width: AppSpacing.lg),
-                  Flexible(child: buttons),
+                  Expanded(child: buttons(WrapAlignment.end)),
                 ],
               ),
       ),
@@ -72,11 +74,11 @@ class PageHeader extends StatelessWidget {
 
 /// Tone of a status chip or stock bar.
 enum StatusTone {
-  success(AppColors.success, Color(0xFFD1FAE5), Color(0xFF047857)),
+  success(AppColors.success, AppColors.successSoft, Color(0xFF14573A)),
   warning(AppColors.warning, AppColors.warningSoft, AppColors.warningText),
-  error(AppColors.error, Color(0xFFFEE2E2), Color(0xFFB91C1C)),
-  neutral(AppColors.textMuted, Color(0xFFF1F5F9), AppColors.textSecondary),
-  primary(AppColors.primary, AppColors.primarySoft, AppColors.primaryPressed);
+  error(AppColors.error, AppColors.errorSoft, AppColors.onErrorSoft),
+  neutral(AppColors.textMuted, AppColors.panel, AppColors.textSecondary),
+  primary(AppColors.primary, AppColors.primarySoft, AppColors.onPrimarySoft);
 
   new(this.color, this.soft, this.text);
   final Color color;
@@ -84,7 +86,7 @@ enum StatusTone {
   final Color text;
 }
 
-/// A small pill: Paid, Held, Low stock, QRIS, …
+/// A small label: Paid, Held, Low stock, QRIS, …
 class StatusChip extends StatelessWidget {
   const new({
     required this.label,
@@ -107,15 +109,14 @@ class StatusChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.pill),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         child: Text(
           label,
           key: textKey,
           style: TextStyle(
             fontFamily: AppFonts.label,
             fontWeight: FontWeight.w600,
-            fontSize: 11,
-            letterSpacing: 0.3,
+            fontSize: 12,
             color: tone.text,
           ),
         ),
@@ -174,13 +175,11 @@ String initialsOf(String name) {
   return words.take(2).map((w) => w.characters.first.toUpperCase()).join();
 }
 
-const _avatarTints = [
-  [Color(0xFFFB7185), Color(0xFFE11D48)],
-  [Color(0xFFFBBF24), Color(0xFFF59E0B)],
-  [Color(0xFF94A3B8), Color(0xFF64748B)],
-  [Color(0xFF60A5FA), Color(0xFF3B82F6)],
-  [Color(0xFFF472B6), Color(0xFFDB2777)],
-  [Color(0xFF34D399), Color(0xFF10B981)],
+const List<Color> _avatarTints = [
+  AppColors.primary,
+  AppColors.info,
+  AppColors.tertiaryContainer,
+  AppColors.primaryHover,
 ];
 
 /// A rounded square with the person's or product's initials.
@@ -199,11 +198,7 @@ class InitialsAvatar extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(size * 0.3),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: tint,
-        ),
+        color: tint,
       ),
       child: Text(
         initialsOf(name),
@@ -217,8 +212,8 @@ class InitialsAvatar extends StatelessWidget {
   }
 }
 
-/// The product picture, or a soft initials tile when there is none or it
-/// cannot load (offline terminals).
+/// The product picture. Without one, or when it cannot load (offline
+/// terminals), the product's initials on a quiet fill.
 class ProductThumb extends StatelessWidget {
   const new({
     required this.name,
@@ -237,54 +232,87 @@ class ProductThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!fill) return _thumb(size, size);
-    return LayoutBuilder(
-      builder: (context, c) => _thumb(
-        c.maxWidth.isFinite ? c.maxWidth : size,
-        c.maxHeight.isFinite ? c.maxHeight : size,
-      ),
-    );
-  }
-
-  Widget _thumb(double width, double height) {
-    final side = width < height ? width : height;
-    final fallback = Container(
-      width: width,
-      height: height,
-      alignment: Alignment.center,
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFFFE4E6), Color(0xFFF5F3FF)],
-        ),
-      ),
-      child: Text(
-        initialsOf(name),
-        style: TextStyle(
-          fontWeight: FontWeight.w700,
-          fontSize: side * 0.3,
-          color: AppColors.primary.withValues(alpha: 0.7),
+    final fallback = ColoredBox(
+      color: AppColors.panel,
+      child: Center(
+        child: Text(
+          initialsOf(name),
+          style: TextStyle(
+            fontFamily: AppFonts.headline,
+            fontWeight: FontWeight.w600,
+            fontSize: fill ? 36 : size * 0.36,
+            color: AppColors.primary,
+          ),
         ),
       ),
     );
     final url = imageUrl;
+    final picture = url == null || url.isEmpty
+        ? fallback
+        : Image.network(
+            url,
+            fit: BoxFit.cover,
+            width: double.infinity,
+            height: double.infinity,
+            errorBuilder: (_, _, _) => fallback,
+          );
+    if (fill) return picture;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(AppRadius.tile - 6),
-      child: url == null || url.isEmpty
-          ? fallback
-          : Image.network(
-              url,
-              width: width,
-              height: height,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => fallback,
-            ),
+      borderRadius: BorderRadius.circular(AppRadius.control),
+      child: SizedBox.square(dimension: size, child: picture),
     );
   }
 }
 
-/// A KPI card: icon tile, optional change badge, label, value, footnote.
+/// A small label over one figure.
+class KpiCard extends StatelessWidget {
+  const new({
+    required this.label,
+    required this.value,
+    this.color = AppColors.text,
+    this.valueKey,
+    super.key,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+  final Key? valueKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return GlassCard(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: text.labelSmall?.copyWith(color: AppColors.textMuted),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              key: valueKey,
+              style: text.headlineLarge?.copyWith(
+                color: color,
+                fontFeatures: AppTypography.tabular,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A KPI card: label with its icon, value, optional change badge, footnote.
 class StatCard extends StatelessWidget {
   const new({
     required this.icon,
@@ -317,43 +345,38 @@ class StatCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: tint.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(AppRadius.control - 2),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: AppColors.textMuted,
+                  ),
                 ),
-                child: Icon(icon, color: tint, size: 22),
               ),
-              const Spacer(),
-              if (badge != null)
-                Flexible(
-                  child: StatusChip(label: badge!, tone: StatusTone.success),
-                ),
+              if (badge != null) ...[
+                StatusChip(label: badge!, tone: StatusTone.success),
+                const SizedBox(width: AppSpacing.sm),
+              ],
+              Icon(icon, color: tint, size: 20),
             ],
           ),
-          const SizedBox(height: AppSpacing.lg),
-          Text(
-            label.toUpperCase(),
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: AppColors.textMuted,
-              letterSpacing: 1,
-            ),
-          ),
           const SizedBox(height: AppSpacing.xs),
-          Text(
-            value,
-            key: valueKey,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.displayMedium?.copyWith(
-              fontFeatures: AppTypography.tabular,
-              fontSize: 24,
+          // A long amount gets smaller; it is never cut off.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              key: valueKey,
+              style: theme.textTheme.displaySmall?.copyWith(
+                fontFeatures: AppTypography.tabular,
+              ),
             ),
           ),
           if (footnote != null) ...[
-            const SizedBox(height: AppSpacing.md),
+            const SizedBox(height: AppSpacing.xs),
             Text(
               footnote!,
               style: theme.textTheme.bodySmall?.copyWith(

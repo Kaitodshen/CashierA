@@ -32,6 +32,7 @@ create temporary table t_c as select pg_temp.sale('0003', jsonb_build_object('cu
                                                                   'points_redeemed', 20)) as p;
 select tests.act_as_postgres();
 update public.business_profile set loyalty_point_value = 200;
+delete from app.settings_history;  -- as if this had always been the rule (220 covers a change)
 select tests.act_as(tests.id('user.device_pst'));
 select is(pg_temp.push('c', (select p from t_c)) ->> 'code',
   'points_value_mismatch', 'points must be valued at the company rate');
@@ -46,6 +47,7 @@ select is((select points_balance from public.customers where id = tests.customer
 
 select tests.act_as_postgres();
 update public.business_profile set loyalty_min_redeem_points = 50;
+delete from app.settings_history;  -- as if this had always been the rule (220 covers a change)
 select tests.act_as(tests.id('user.device_pst'));
 select is(pg_temp.push('e', pg_temp.sale('0005', jsonb_build_object('customer_id', tests.customer(1),
                                                                     'points_redeemed', 20))) ->> 'code',
@@ -53,6 +55,7 @@ select is(pg_temp.push('e', pg_temp.sale('0005', jsonb_build_object('customer_id
 
 select tests.act_as_postgres();
 update public.business_profile set loyalty_min_redeem_points = 0, loyalty_enabled = false;
+delete from app.settings_history;  -- as if this had always been the rule (220 covers a change)
 select tests.act_as(tests.id('user.device_pst'));
 select is(pg_temp.push('f', pg_temp.sale('0006', jsonb_build_object('customer_id', tests.customer(1)))) ->> 'code',
   'loyalty_disabled', 'with loyalty off, no points may be earned');

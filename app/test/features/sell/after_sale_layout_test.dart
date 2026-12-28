@@ -1,6 +1,5 @@
 import 'package:cashiera/app/app_mode.dart';
 import 'package:cashiera/app/router.dart';
-import 'package:cashiera/core/design_system/widgets/glass_table.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -38,14 +37,14 @@ void main() {
     await finish(t);
   });
 
-  testWidgets('orders are a glass table with a Back header', (t) async {
+  testWidgets('history lists sales with the picked one beside it', (t) async {
     final (_, c) = await openTill(t, const Size(1280, 800));
     await sellOne(t, c);
     await go(t, c, AppRoutes.orders);
 
     expect(find.byType(AppBar), findsNothing);
-    expect(find.byWidgetPredicate((w) => w is GlassTable), findsOneWidget);
-    expect(find.text('NO. PESANAN'), findsOneWidget);
+    expect(find.byKey(const Key('orders-detail')), findsOneWidget);
+    expect(find.byKey(const Key('orders-reprint')), findsOneWidget);
     expect(find.byKey(const Key('orders-total')), findsOneWidget);
 
     await tapVisible(t, 'orders-back');

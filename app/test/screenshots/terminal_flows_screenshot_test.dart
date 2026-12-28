@@ -33,8 +33,8 @@ Future<void> tapVisible(WidgetTester t, String key) async {
 
 /// Two items in the cart, then one tender on the payment screen.
 Future<void> toPayment(WidgetTester t, ProviderContainer c) async {
-  await tapKey(t, 'sell-item-MIE-GRG-ORI');
-  await tapKey(t, 'sell-item-TEH-BTL-350');
+  await tapKey(t, 'sell-item-AIR-600');
+  await tapKey(t, 'sell-item-KRP-BLD-180');
   await go(t, c, AppRoutes.pay);
   await tapVisible(t, 'pay-method-cash');
   await t.enterText(find.byKey(const Key('pay-amount')), '5000');
@@ -43,7 +43,7 @@ Future<void> toPayment(WidgetTester t, ProviderContainer c) async {
 }
 
 Future<void> sellOne(WidgetTester t, ProviderContainer c) async {
-  await tapKey(t, 'sell-item-MIE-GRG-ORI');
+  await tapKey(t, 'sell-item-AIR-600');
   await go(t, c, AppRoutes.pay);
   await tapVisible(t, 'pay-method-cash');
   await tapVisible(t, 'pay-quick-1');
@@ -108,6 +108,14 @@ void main() {
       await snap(t, 'receipt_$name');
       await go(t, c, AppRoutes.orders);
       await snap(t, 'orders_$name');
+      if (size == tablet) {
+        await go(t, c, AppRoutes.sell);
+        await tapKey(t, 'sell-item-MIE-GRG-ORI');
+        await tapKey(t, 'sell-hold');
+        await waitForToasts(t);
+        await go(t, c, AppRoutes.ordersHeld);
+        await snap(t, 'held_$name');
+      }
       await finish(t);
     });
 

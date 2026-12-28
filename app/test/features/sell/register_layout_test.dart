@@ -31,19 +31,29 @@ Future<void> rename(WidgetTester t, AppDatabase db, String name) async {
 }
 
 void main() {
-  testWidgets('a tile shows category, price, stock and adds with +', (t) async {
+  testWidgets('a tile shows name, variant, price, stock and adds on tap', (
+    t,
+  ) async {
     final (db, _) = await openTill(t, const Size(1280, 800));
     await putInCategory(t, db);
     final tile = find.byKey(const Key('sell-item-MIE-GRG-ORI'));
     Finder inTile(Finder f) => find.descendant(of: tile, matching: f);
-    expect(inTile(find.text('MAKANAN')), findsOneWidget);
+    expect(inTile(find.text('Original')), findsOneWidget);
     expect(inTile(find.text('Rp 3.500')), findsOneWidget);
-    expect(inTile(find.textContaining('10')), findsWidgets); // stock badge
-    await t.tap(find.byKey(const Key('sell-add-MIE-GRG-ORI')));
+    expect(inTile(find.textContaining('10')), findsWidgets); // stock
+    expect(find.byKey(const Key('sell-in-cart-MIE-GRG-ORI')), findsNothing);
+    await t.tap(tile);
     await t.pumpAndSettle();
     expect(
       t.widget<Text>(find.byKey(const Key('sell-total'))).data,
       'Rp 3.500',
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('sell-in-cart-MIE-GRG-ORI')),
+        matching: find.text('1x'),
+      ),
+      findsOneWidget,
     );
   });
 

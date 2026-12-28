@@ -7,7 +7,8 @@ void main() {
     expect(terminalSectionFor('/pos/pay'), TerminalSection.register);
     expect(terminalSectionFor('/pos/receipt/abc'), TerminalSection.register);
     expect(terminalSectionFor('/pos/refund/abc'), TerminalSection.register);
-    expect(terminalSectionFor('/pos/orders'), TerminalSection.register);
+    expect(terminalSectionFor('/pos/orders'), TerminalSection.history);
+    expect(terminalSectionFor('/pos/orders', held: true), TerminalSection.held);
     expect(terminalSectionFor('/pos/tables'), TerminalSection.register);
     expect(terminalSectionFor('/pos/shift'), TerminalSection.overview);
     expect(terminalSectionFor('/pos/shift/close'), TerminalSection.overview);
@@ -38,12 +39,5 @@ void main() {
     expect(heldBadge(7), '7');
     expect(heldBadge(99), '99');
     expect(heldBadge(100), '99+');
-  });
-
-  test('search only on Register and Catalog', () {
-    expect(showsSearch('/pos/sell'), isTrue);
-    expect(showsSearch('/pos/catalog'), isTrue);
-    expect(showsSearch('/pos/shift'), isFalse);
-    expect(showsSearch('/pos/customers'), isFalse);
   });
 }

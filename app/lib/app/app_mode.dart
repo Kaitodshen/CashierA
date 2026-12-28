@@ -40,6 +40,7 @@ abstract final class AppRoutes {
   }
 
   static const orders = '/pos/orders';
+  static const ordersHeld = '/pos/orders?tab=held';
 
   /// Receipt of a terminal order; [justSold] right after payment.
   static String receipt(String orderId, {bool justSold = false}) =>

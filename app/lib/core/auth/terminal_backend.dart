@@ -12,6 +12,10 @@ abstract interface class TerminalBackend {
     String? captchaToken,
   });
 
+  /// Tells the server that [deviceId] was this till before it was paired
+  /// again, so its shift can be continued. Only works right after [pair].
+  Future<void> retirePrevious(String deviceId);
+
   /// Staff of this terminal's store, with PIN hashes (`device_staff()`).
   Future<List<StaffMember>> fetchRoster();
 
@@ -68,6 +72,14 @@ class SupabaseTerminalBackend implements TerminalBackend {
     }
     return PairedDevice.fromJson((result as Map).cast<String, dynamic>());
   });
+
+  @override
+  Future<void> retirePrevious(String deviceId) => _guard(
+    () => _client.rpc<void>(
+      'retire_previous_device',
+      params: {'p_device_id': deviceId},
+    ),
+  );
 
   @override
   Future<void> signOut() async {

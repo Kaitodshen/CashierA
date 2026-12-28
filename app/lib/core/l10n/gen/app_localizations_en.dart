@@ -2192,6 +2192,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'pos_drawer_open_no_sale': 'Drawer opened without a sale',
       'receipt_reprinted': 'Receipt reprinted',
       'device_paired': 'Terminal paired',
+      'device_replaced': 'Terminal replaced by a new pairing',
       'device_revoked': 'Terminal revoked',
       'device_pairing_code_created': 'Pairing code created',
       'employee_pin_set': 'PIN set',
@@ -3467,7 +3468,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsVisualEffectsHint =>
-      'Frosted blur on the top bar and dialogs. Turn off on slow tablets.';
+      'Blurs the page behind dialogs. Turn off on slow tablets.';
 
   @override
   String settingsPaper(int mm) {
@@ -3774,4 +3775,204 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get setPasswordToSignIn => 'Go to sign-in';
+
+  @override
+  String pairUnsent(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count unsent sales or changes are',
+      one: '1 unsent sale or change is',
+    );
+    return '$_temp0 still on this device. Pair it with the same store to send them.';
+  }
+
+  @override
+  String get pairDiscardTitle => 'Archive unsent sales?';
+
+  @override
+  String pairDiscardBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count unsent sales or changes',
+      one: '1 unsent sale or change',
+    );
+    return 'This code is for another store. The previous store has $_temp0. Switching stores will archive that work on this device. It will no longer sync automatically.';
+  }
+
+  @override
+  String get pairDiscardConfirm => 'Archive and pair';
+
+  @override
+  String get pairDeclined =>
+      'Not paired. Nothing was deleted. Ask for a new code for the earlier store.';
+
+  @override
+  String get ordersStatusHeldPaid => 'QRIS paid';
+
+  @override
+  String returnQrisVoid(String amount) {
+    return '$amount was paid by QRIS and has not been sent back. Return it to the customer from the Midtrans dashboard.';
+  }
+
+  @override
+  String returnQrisRefund(String amount) {
+    return '$amount is refunded by QRIS but has not been sent back. Return it to the customer from the Midtrans dashboard.';
+  }
+
+  @override
+  String get qrisLeave => 'Leave anyway';
+
+  @override
+  String get qrisLeft =>
+      'The QR was not cancelled. Make sure the customer does not pay it. If they do, it shows in the back office as paid without a sale.';
+
+  @override
+  String qrisNotSaved(String reason) {
+    return 'The QRIS payment arrived, but the bill could not be saved yet ($reason). Finish the sale now.';
+  }
+
+  @override
+  String gatewayReturnDue(String amount) {
+    return 'Return $amount';
+  }
+
+  @override
+  String gatewayReturnTotal(String amount, int count) {
+    return 'To return to customers $amount ($count)';
+  }
+
+  @override
+  String get gatewayReturnHint =>
+      'These sales were voided or refunded by QRIS. The app does not send money back: check each one in the Midtrans dashboard. The list keeps showing them after you have returned the money.';
+
+  @override
+  String sellStockLow(String qty) {
+    return '$qty left';
+  }
+
+  @override
+  String get navHeld => 'Held orders';
+
+  @override
+  String get navHeldShort => 'Held';
+
+  @override
+  String get navHistory => 'Transaction history';
+
+  @override
+  String get navHistoryShort => 'History';
+
+  @override
+  String get railShift => 'Shift';
+
+  @override
+  String get railStock => 'Stock';
+
+  @override
+  String get sellSortName => 'Name (A–Z)';
+
+  @override
+  String get sellSortStock => 'Most stock';
+
+  @override
+  String get sellSortPriceDesc => 'Highest price';
+
+  @override
+  String get sellSortPriceAsc => 'Lowest price';
+
+  @override
+  String get sellSort => 'Sort';
+
+  @override
+  String get sellViewLarge => 'Large cards';
+
+  @override
+  String get sellViewSmall => 'Small cards';
+
+  @override
+  String get sellViewList => 'List';
+
+  @override
+  String get cartPickCustomer => 'Choose customer (optional)';
+
+  @override
+  String get cartNoteHint => 'Add a note to this order';
+
+  @override
+  String get cartCashReceived => 'Cash received';
+
+  @override
+  String get cartCashHint => 'Enter the cash amount';
+
+  @override
+  String get cartEmptyTitle => 'Ready for the next customer';
+
+  @override
+  String get backToRegister => 'Back to register';
+
+  @override
+  String get heldSubtitle => 'Resume or cancel held orders.';
+
+  @override
+  String get heldResume => 'Resume';
+
+  @override
+  String get historySubtitle => 'Today\'s transactions on this register.';
+
+  @override
+  String get historyAverage => 'Average';
+
+  @override
+  String get historyTotal => 'Total sales';
+
+  @override
+  String get historySearch => 'Search number or customer';
+
+  @override
+  String get historyPick => 'Choose a transaction on the left';
+
+  @override
+  String get historyPayment => 'Payment';
+
+  @override
+  String get historyDetail => 'Receipt, void & refund';
+
+  @override
+  String get shiftReconcile => 'Reconcile & close shift';
+
+  @override
+  String get shiftCashSales => 'Cash in and out';
+
+  @override
+  String get stockSubtitle =>
+      'Watch low stock and adjust it right from the register.';
+
+  @override
+  String get stockTotalSku => 'Total SKUs';
+
+  @override
+  String get stockTotalUnits => 'Total units';
+
+  @override
+  String get stockLowCount => 'Low stock';
+
+  @override
+  String get languageSwitch => 'Switch language';
+
+  @override
+  String cartChangeDue(String amount) {
+    return 'Change: $amount';
+  }
+
+  @override
+  String cartShort(String amount) {
+    return 'Short: $amount';
+  }
+
+  @override
+  String cartDiscountPercent(String value) {
+    return 'Discount $value';
+  }
 }

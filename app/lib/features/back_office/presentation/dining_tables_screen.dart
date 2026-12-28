@@ -136,7 +136,6 @@ class _DiningTablesScreenState extends ConsumerState<DiningTablesScreen> {
                   child: GlassCard(
                     level: GlassLevel.solid,
                     padding: EdgeInsets.zero,
-                    radius: AppRadius.tile,
                     child: ListTile(
                       key: Key('table-${t['name']}'),
                       leading: Icon(

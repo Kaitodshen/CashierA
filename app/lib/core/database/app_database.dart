@@ -176,43 +176,43 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  /// Removes the pairing and everything cached for the store (unpair /
-  /// revoked terminal). The outbox is kept by default so unsent sales never
-  /// vanish; pass [clearOutbox] / [clearCounters] when switching stores or
-  /// devices.
-  Future<void> clearTerminalData({
-    bool clearOutbox = false,
-    bool clearCounters = false,
-  }) => transaction(() async {
-    for (final table in <TableInfo<Table, dynamic>>[
-      localDevice,
-      localStores,
-      localStoreSettings,
-      localStaff,
-      pinAttempts,
-      categories,
-      units,
-      products,
-      productVariants,
-      storeVariantSettings,
-      modifierGroups,
-      modifiers,
-      productModifierGroups,
-      storeFavorites,
-      stockLevels,
-      mirrorRecords,
-      localCustomers,
-      localShifts,
-      localOrders,
-      localCashMovements,
-      localRefunds,
-      localReceivables,
-      localReceivablePayments,
-      if (clearOutbox) syncQueue,
-      if (clearCounters) localCounters,
-    ]) {
-      await delete(table).go();
-    }
-    await delete(syncCursors).go();
-  });
+  /// Removes the pairing and everything cached for the store. [keepWork]
+  /// keeps what this till did itself: the outbox, its shift, bills, refunds
+  /// and cash, and the document counters. A till that is paired again with
+  /// the same store sends and continues them.
+  Future<void> clearTerminalData({required bool keepWork}) =>
+      transaction(() async {
+        for (final table in <TableInfo<Table, dynamic>>[
+          localDevice,
+          localStores,
+          localStoreSettings,
+          localStaff,
+          pinAttempts,
+          categories,
+          units,
+          products,
+          productVariants,
+          storeVariantSettings,
+          modifierGroups,
+          modifiers,
+          productModifierGroups,
+          storeFavorites,
+          stockLevels,
+          mirrorRecords,
+          localCustomers,
+          if (!keepWork) ...[
+            localShifts,
+            localOrders,
+            localCashMovements,
+            localRefunds,
+            localReceivables,
+            localReceivablePayments,
+            syncQueue,
+            localCounters,
+          ],
+        ]) {
+          await delete(table).go();
+        }
+        await delete(syncCursors).go();
+      });
 }

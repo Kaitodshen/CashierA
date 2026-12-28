@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cashiera/app/app_mode.dart';
 import 'package:cashiera/core/auth/models.dart';
 import 'package:cashiera/core/auth/pin_verifier.dart';
 import 'package:cashiera/core/auth/terminal_backend.dart';
@@ -213,6 +214,12 @@ class SyncScheduler extends _$SyncScheduler {
 
   Future<SyncRunSummary> syncNow() async {
     await _startup;
+    if (!ref.mounted) return const SyncRunSummary.busy();
+    // Unpaired: the kept items wait until the till is paired again.
+    final mode = ref.read(sessionControllerProvider).value?.mode;
+    if (mode != null && !isTerminalMode(mode)) {
+      return const SyncRunSummary.busy();
+    }
     final summary = await ref.read(syncEngineProvider).runOnce();
     if (!summary.skippedBecauseBusy && ref.mounted) state = summary;
     if (summary.deviceRevoked && ref.mounted) {

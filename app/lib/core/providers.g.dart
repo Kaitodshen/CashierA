@@ -315,7 +315,7 @@ final class PinVerifierProvider
   }
 }
 
-String _$pinVerifierHash() => r'425ff72ac72ca08f40accdd9899d191f87fb08ae';
+String _$pinVerifierHash() => r'9aa710f71e8ec4f34058ae338ad612cba3875086';
 
 /// True when the device has any network interface up.
 
@@ -1422,7 +1422,7 @@ final class SyncSchedulerProvider
   }
 }
 
-String _$syncSchedulerHash() => r'829ed6b201a74cc1a485bc0020a24037e683b7e7';
+String _$syncSchedulerHash() => r'b3289cf8462c7768ea484591b679fbef67c123b7';
 
 /// Runs the outbox while a terminal is active: once at start (after
 /// recovering interrupted items), whenever the network comes back, and every

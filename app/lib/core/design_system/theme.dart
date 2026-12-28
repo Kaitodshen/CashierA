@@ -11,7 +11,7 @@ abstract final class AppTheme {
       primary: AppColors.primary,
       onPrimary: AppColors.white,
       primaryContainer: AppColors.primarySoft,
-      onPrimaryContainer: AppColors.primaryPressed,
+      onPrimaryContainer: AppColors.onPrimarySoft,
       secondary: AppColors.success,
       onSecondary: AppColors.white,
       tertiary: AppColors.warning,
@@ -22,16 +22,17 @@ abstract final class AppTheme {
       onSurface: AppColors.text,
       onSurfaceVariant: AppColors.textMuted,
       surfaceContainerLowest: AppColors.white,
-      surfaceContainerLow: Color(0xFFFFF7F8),
-      surfaceContainer: Color(0xFFFFF7F8),
-      surfaceContainerHigh: AppColors.primarySoft,
-      surfaceContainerHighest: AppColors.primarySoft,
+      surfaceContainerLow: AppColors.panel,
+      surfaceContainer: AppColors.panel,
+      surfaceContainerHigh: AppColors.ground,
+      surfaceContainerHighest: AppColors.ground,
       outline: AppColors.hairline,
       outlineVariant: AppColors.hairline,
     );
 
     final control = BorderRadius.circular(AppRadius.control);
     final controlShape = RoundedRectangleBorder(borderRadius: control);
+    const pillShape = StadiumBorder();
     const minSize = Size(AppSizes.minTouch, AppSizes.minTouch);
     const labelStyle = TextStyle(
       fontFamily: AppFonts.label,
@@ -68,19 +69,19 @@ abstract final class AppTheme {
         ),
       ),
       cardTheme: CardThemeData(
-        color: AppColors.white.withValues(alpha: 0.22),
+        color: AppColors.white,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.card),
-          side: BorderSide(color: AppColors.white.withValues(alpha: 0.6)),
+          side: const BorderSide(color: AppColors.hairline),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: minSize,
-          shape: controlShape,
+          shape: pillShape,
           textStyle: labelStyle,
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
         ),
@@ -88,24 +89,24 @@ abstract final class AppTheme {
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           minimumSize: minSize,
-          shape: controlShape,
+          shape: pillShape,
           textStyle: labelStyle,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: minSize,
-          shape: controlShape,
-          backgroundColor: AppColors.white.withValues(alpha: 0.3),
-          side: BorderSide(color: AppColors.white.withValues(alpha: 0.8)),
-          foregroundColor: AppColors.textSecondary,
+          shape: pillShape,
+          backgroundColor: AppColors.white,
+          side: const BorderSide(color: AppColors.hairline),
+          foregroundColor: AppColors.text,
           textStyle: labelStyle,
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           minimumSize: minSize,
-          shape: controlShape,
+          shape: pillShape,
           textStyle: labelStyle,
         ),
       ),
@@ -114,37 +115,39 @@ abstract final class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.white.withValues(alpha: 0.5),
+        fillColor: AppColors.white,
         hintStyle: const TextStyle(color: AppColors.textMuted),
-        border: inputBorder(AppColors.white.withValues(alpha: 0.85)),
-        enabledBorder: inputBorder(AppColors.white.withValues(alpha: 0.85)),
+        border: inputBorder(AppColors.hairline),
+        enabledBorder: inputBorder(AppColors.hairline),
         focusedBorder: inputBorder(AppColors.primary, 2),
         errorBorder: inputBorder(AppColors.error),
         focusedErrorBorder: inputBorder(AppColors.error, 2),
       ),
       dividerTheme: const DividerThemeData(color: AppColors.hairline, space: 1),
-      chipTheme: ChipThemeData(
-        backgroundColor: AppColors.white.withValues(alpha: 0.3),
+      chipTheme: const ChipThemeData(
+        backgroundColor: AppColors.white,
         selectedColor: AppColors.primary,
         secondarySelectedColor: AppColors.primary,
-        labelStyle: const TextStyle(
+        labelStyle: TextStyle(
           fontFamily: AppFonts.label,
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w600,
           color: AppColors.textSecondary,
         ),
-        secondaryLabelStyle: const TextStyle(
+        secondaryLabelStyle: TextStyle(
           fontFamily: AppFonts.label,
           fontWeight: FontWeight.w600,
           color: AppColors.white,
         ),
-        side: BorderSide(color: AppColors.white.withValues(alpha: 0.8)),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.pill),
-        ),
+        side: BorderSide(color: AppColors.hairline),
+        shape: pillShape,
       ),
-      // Selected segments follow the selected chips: rose on soft rose.
+      // Selected segments: primary on its soft tone.
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
+          shape: const WidgetStatePropertyAll(pillShape),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+          ),
           backgroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.selected)
                 ? AppColors.primarySoft
@@ -165,16 +168,16 @@ abstract final class AppTheme {
         ),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: AppColors.white.withValues(alpha: 0.78),
+        backgroundColor: AppColors.white,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.card),
         ),
       ),
-      bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: AppColors.white.withValues(alpha: 0.78),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: AppColors.white,
         surfaceTintColor: Colors.transparent,
-        shape: const RoundedRectangleBorder(
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
             top: Radius.circular(AppRadius.card),
           ),
@@ -199,14 +202,23 @@ abstract final class AppTheme {
         textColor: AppColors.text,
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: AppColors.white.withValues(alpha: 0.45),
-        indicatorColor: AppColors.primarySoft,
+        backgroundColor: AppColors.white,
+        indicatorColor: AppColors.primary,
+        indicatorShape: controlShape,
         surfaceTintColor: Colors.transparent,
+        iconTheme: WidgetStateProperty.resolveWith(
+          (s) => IconThemeData(
+            color: s.contains(WidgetState.selected)
+                ? AppColors.white
+                : AppColors.textSecondary,
+          ),
+        ),
         labelTextStyle: const WidgetStatePropertyAll(
           TextStyle(
             fontFamily: AppFonts.label,
             fontSize: 12,
             fontWeight: FontWeight.w600,
+            color: AppColors.textSecondary,
           ),
         ),
       ),
@@ -220,80 +232,91 @@ abstract final class AppTheme {
     );
   }
 
-  /// The Stitch type scale (spec §2.4).
+  /// The type scale of the design: Outfit for headings, Public Sans below.
   static const _textTheme = TextTheme(
     displayLarge: TextStyle(
-      fontSize: 32,
-      height: 40 / 32,
+      fontFamily: AppFonts.headline,
+      fontSize: 40,
+      height: 44 / 40,
+      letterSpacing: -0.75,
       fontWeight: FontWeight.w700,
-      letterSpacing: -0.64,
     ),
     displayMedium: TextStyle(
+      fontFamily: AppFonts.headline,
       fontSize: 28,
-      height: 32 / 28,
-      fontWeight: FontWeight.w700,
-      letterSpacing: -0.56,
+      height: 34 / 28,
+      letterSpacing: -0.25,
+      fontWeight: FontWeight.w600,
     ),
     displaySmall: TextStyle(
-      fontSize: 24,
-      height: 32 / 24,
-      fontWeight: FontWeight.w700,
+      fontFamily: AppFonts.headline,
+      fontSize: 22,
+      height: 28 / 22,
+      letterSpacing: -0.2,
+      fontWeight: FontWeight.w600,
     ),
     headlineLarge: TextStyle(
-      fontSize: 24,
-      height: 32 / 24,
+      fontFamily: AppFonts.headline,
+      fontSize: 22,
+      height: 28 / 22,
+      letterSpacing: -0.2,
       fontWeight: FontWeight.w600,
-      letterSpacing: -0.24,
     ),
     headlineMedium: TextStyle(
+      fontFamily: AppFonts.headline,
       fontSize: 20,
-      height: 28 / 20,
+      height: 26 / 20,
       fontWeight: FontWeight.w600,
-      letterSpacing: -0.2,
+      letterSpacing: 0,
     ),
     headlineSmall: TextStyle(
+      fontFamily: AppFonts.headline,
       fontSize: 18,
       height: 24 / 18,
       fontWeight: FontWeight.w600,
+      letterSpacing: 0,
     ),
     titleLarge: TextStyle(
       fontSize: 20,
       height: 28 / 20,
       fontWeight: FontWeight.w600,
+      letterSpacing: 0,
     ),
     titleMedium: TextStyle(
       fontSize: 16,
       height: 24 / 16,
       fontWeight: FontWeight.w600,
+      letterSpacing: 0,
     ),
     titleSmall: TextStyle(
       fontSize: 14,
       height: 20 / 14,
       fontWeight: FontWeight.w600,
+      letterSpacing: 0,
     ),
-    bodyLarge: TextStyle(fontSize: 16, height: 24 / 16),
-    bodyMedium: TextStyle(fontSize: 14, height: 20 / 14),
-    bodySmall: TextStyle(fontSize: 12, height: 16 / 12),
+    bodyLarge: TextStyle(fontSize: 16, height: 24 / 16, letterSpacing: 0),
+    bodyMedium: TextStyle(fontSize: 14, height: 20 / 14, letterSpacing: 0),
+    bodySmall: TextStyle(fontSize: 13, height: 18 / 13, letterSpacing: 0),
     labelLarge: TextStyle(
       fontFamily: AppFonts.label,
       fontSize: 14,
       height: 20 / 14,
       fontWeight: FontWeight.w600,
-      letterSpacing: 0.14,
+      letterSpacing: 0,
     ),
     labelMedium: TextStyle(
       fontFamily: AppFonts.label,
       fontSize: 12,
       height: 16 / 12,
       fontWeight: FontWeight.w600,
-      letterSpacing: 0.24,
+      letterSpacing: 0,
     ),
     labelSmall: TextStyle(
       fontFamily: AppFonts.label,
-      fontSize: 11,
-      height: 14 / 11,
+      fontSize: 12,
+      height: 16 / 12,
       fontWeight: FontWeight.w500,
-      letterSpacing: 0.33,
+      letterSpacing: 0,
     ),
   );
 }

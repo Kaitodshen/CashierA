@@ -100,6 +100,11 @@ void main() {
 
   test('the set-password page opens without signing in, on the web', () {
     expect(
+      redirectFor(AppMode.starting, AppRoutes.adminSetPassword, isWeb: true),
+      isNull,
+      reason: 'restoring the session must not lose the invitation link',
+    );
+    expect(
       redirectFor(AppMode.signedOut, AppRoutes.adminSetPassword, isWeb: true),
       isNull,
     );

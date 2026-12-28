@@ -4,6 +4,7 @@ import 'package:cashiera/core/database/app_database.dart';
 import 'package:cashiera/core/design_system/theme.dart';
 import 'package:cashiera/core/design_system/widgets/glass.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
+import 'package:cashiera/core/providers.dart';
 import 'package:cashiera/features/pairing/presentation/pairing_screen.dart';
 import 'package:cashiera/features/startup/presentation/setup_screen.dart';
 import 'package:cashiera/features/startup/presentation/splash_screen.dart';
@@ -15,13 +16,21 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/till_harness.dart';
 
-Future<void> pumpScreen(WidgetTester t, Widget screen, Size size) async {
+Future<void> pumpScreen(
+  WidgetTester t,
+  Widget screen,
+  Size size, {
+  int unsent = 0,
+}) async {
   t.view
     ..physicalSize = size
     ..devicePixelRatio = 1;
   addTearDown(t.view.reset);
   await t.pumpWidget(
     ProviderScope(
+      overrides: [
+        syncOutstandingProvider.overrideWith((ref) => Stream.value(unsent)),
+      ],
       child: MaterialApp(
         theme: AppTheme.light(),
         locale: const Locale('id'),
@@ -50,6 +59,21 @@ void main() {
       await pumpScreen(t, const PairingScreen(), size);
       expect(find.byType(AppBar), findsNothing);
       expect(inGlass(find.byKey(const Key('pairing-code'))), findsWidgets);
+      expect(find.byKey(const Key('pairing-unsent')), findsNothing);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('pairing says how many sales are unsent, $size', (t) async {
+      await pumpScreen(t, const PairingScreen(), size, unsent: 3);
+      await t.pump();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('pairing-unsent')),
+          matching: find.textContaining('3 penjualan'),
+          matchRoot: true,
+        ),
+        findsOneWidget,
+      );
       expect(t.takeException(), isNull);
     });
   }

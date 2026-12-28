@@ -70,7 +70,6 @@ class _ChoiceCard extends StatelessWidget {
     final theme = Theme.of(context);
     return GlassCard(
       padding: const EdgeInsets.all(AppSpacing.lg),
-      radius: AppRadius.tile,
       onTap: onTap,
       child: Row(
         children: [

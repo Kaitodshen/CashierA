@@ -5,12 +5,17 @@ import 'package:cashiera/core/database/app_database.dart';
 import 'package:cashiera/core/sync/sync_transport.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Permanent Postgres/PostgREST error codes (4xx HTTP, data/constraint/access
+/// Answers about who is calling, not about the item: the login is missing or
+/// not accepted right now.
+bool isLoginPostgrestError(PostgrestException e) =>
+    const {'401', '403', '42501'}.contains(e.code);
+
+/// Permanent Postgres/PostgREST error codes (4xx HTTP, data/constraint
 /// SQLSTATEs, PostgREST 1xx/2xx) that will never succeed on retry.
 bool isPermanentPostgrestError(PostgrestException e) {
   final code = e.code?.toUpperCase();
-  if (code == null || code.isEmpty) return false;
-  if (const {'400', '401', '403', '404', '405', '406', '422'}.contains(code)) {
+  if (code == null || code.isEmpty || isLoginPostgrestError(e)) return false;
+  if (const {'400', '404', '405', '406', '422'}.contains(code)) {
     return true;
   }
   if (code.startsWith('22') || code.startsWith('23') || code.startsWith('42')) {
@@ -59,6 +64,10 @@ class SupabaseSyncTransport implements SyncTransport {
     } on FormatException catch (e) {
       return SyncRejected(code: 'invalid_response', message: e.message);
     } on PostgrestException catch (e) {
+      if (isLoginPostgrestError(e) && _client.auth.currentSession == null) {
+        // The login is gone for good; only pairing again brings one back.
+        return SyncRejected(code: 'device_required', message: e.message);
+      }
       if (isPermanentPostgrestError(e)) {
         return SyncRejected(code: e.code ?? 'postgrest', message: e.message);
       }

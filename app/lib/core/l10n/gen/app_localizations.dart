@@ -3833,7 +3833,7 @@ abstract class AppLocalizations {
   /// No description provided for @auditActionName.
   ///
   /// In id, this message translates to:
-  /// **'{action, select, shift_opened{Shift dibuka} shift_closed{Shift ditutup} cash_movement_in{Kas masuk} cash_movement_out{Kas keluar} order_voided{Transaksi di-void} order_refunded{Refund} order_cancelled{Tagihan dibatalkan} order_discount_approved{Diskon disetujui} pos_drawer_open_no_sale{Laci dibuka tanpa transaksi} receipt_reprinted{Struk dicetak ulang} device_paired{Terminal dipasangkan} device_revoked{Terminal dicabut} device_pairing_code_created{Kode pasang dibuat} employee_pin_set{PIN diatur} catalog_imported{Katalog diimpor} kasbon_repayment{Pembayaran kasbon} other{{action}}}'**
+  /// **'{action, select, shift_opened{Shift dibuka} shift_closed{Shift ditutup} cash_movement_in{Kas masuk} cash_movement_out{Kas keluar} order_voided{Transaksi di-void} order_refunded{Refund} order_cancelled{Tagihan dibatalkan} order_discount_approved{Diskon disetujui} pos_drawer_open_no_sale{Laci dibuka tanpa transaksi} receipt_reprinted{Struk dicetak ulang} device_paired{Terminal dipasangkan} device_replaced{Terminal diganti pasangan baru} device_revoked{Terminal dicabut} device_pairing_code_created{Kode pasang dibuat} employee_pin_set{PIN diatur} catalog_imported{Katalog diimpor} kasbon_repayment{Pembayaran kasbon} other{{action}}}'**
   String auditActionName(String action);
 
   /// No description provided for @pointsTitle.
@@ -5861,7 +5861,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsVisualEffectsHint.
   ///
   /// In id, this message translates to:
-  /// **'Blur kaca di bar atas dan dialog. Matikan di tablet yang lambat.'**
+  /// **'Halaman di belakang dialog dibuat buram. Matikan di tablet yang lambat.'**
   String get settingsVisualEffectsHint;
 
   /// No description provided for @settingsPaper.
@@ -6445,6 +6445,330 @@ abstract class AppLocalizations {
   /// In id, this message translates to:
   /// **'Ke halaman login'**
   String get setPasswordToSignIn;
+
+  /// No description provided for @pairUnsent.
+  ///
+  /// In id, this message translates to:
+  /// **'Masih ada {count} penjualan atau perubahan yang belum terkirim di perangkat ini. Pasangkan ke toko yang sama untuk mengirimnya.'**
+  String pairUnsent(int count);
+
+  /// No description provided for @pairDiscardTitle.
+  ///
+  /// In id, this message translates to:
+  /// **'Arsipkan penjualan yang belum terkirim?'**
+  String get pairDiscardTitle;
+
+  /// No description provided for @pairDiscardBody.
+  ///
+  /// In id, this message translates to:
+  /// **'Kode ini untuk toko lain. Ada {count} penjualan atau perubahan toko sebelumnya yang belum terkirim. Jika beralih toko, data tersebut akan diarsipkan di perangkat ini dan tidak lagi disinkronkan secara otomatis.'**
+  String pairDiscardBody(int count);
+
+  /// No description provided for @pairDiscardConfirm.
+  ///
+  /// In id, this message translates to:
+  /// **'Arsipkan dan pasangkan'**
+  String get pairDiscardConfirm;
+
+  /// No description provided for @pairDeclined.
+  ///
+  /// In id, this message translates to:
+  /// **'Tidak dipasangkan. Tidak ada yang dihapus. Minta kode baru untuk toko sebelumnya.'**
+  String get pairDeclined;
+
+  /// No description provided for @ordersStatusHeldPaid.
+  ///
+  /// In id, this message translates to:
+  /// **'QRIS dibayar'**
+  String get ordersStatusHeldPaid;
+
+  /// No description provided for @returnQrisVoid.
+  ///
+  /// In id, this message translates to:
+  /// **'{amount} dibayar lewat QRIS dan belum dikembalikan. Kembalikan ke pelanggan dari dashboard Midtrans.'**
+  String returnQrisVoid(String amount);
+
+  /// No description provided for @returnQrisRefund.
+  ///
+  /// In id, this message translates to:
+  /// **'{amount} di-refund lewat QRIS tetapi belum dikembalikan. Kembalikan ke pelanggan dari dashboard Midtrans.'**
+  String returnQrisRefund(String amount);
+
+  /// No description provided for @qrisLeave.
+  ///
+  /// In id, this message translates to:
+  /// **'Tetap keluar'**
+  String get qrisLeave;
+
+  /// No description provided for @qrisLeft.
+  ///
+  /// In id, this message translates to:
+  /// **'QR belum dibatalkan. Pastikan pelanggan tidak membayarnya. Kalau terbayar, muncul di back office sebagai dibayar tanpa penjualan.'**
+  String get qrisLeft;
+
+  /// No description provided for @qrisNotSaved.
+  ///
+  /// In id, this message translates to:
+  /// **'Pembayaran QRIS sudah masuk, tetapi bill belum tersimpan ({reason}). Selesaikan penjualannya sekarang.'**
+  String qrisNotSaved(String reason);
+
+  /// No description provided for @gatewayReturnDue.
+  ///
+  /// In id, this message translates to:
+  /// **'Kembalikan {amount}'**
+  String gatewayReturnDue(String amount);
+
+  /// No description provided for @gatewayReturnTotal.
+  ///
+  /// In id, this message translates to:
+  /// **'Harus dikembalikan ke pelanggan {amount} ({count})'**
+  String gatewayReturnTotal(String amount, int count);
+
+  /// No description provided for @gatewayReturnHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Penjualan ini di-void atau di-refund lewat QRIS. Aplikasi tidak mengirim uang kembali: periksa satu per satu di dashboard Midtrans. Daftar ini tetap menampilkannya setelah uang dikembalikan.'**
+  String get gatewayReturnHint;
+
+  /// No description provided for @sellStockLow.
+  ///
+  /// In id, this message translates to:
+  /// **'Sisa {qty}'**
+  String sellStockLow(String qty);
+
+  /// No description provided for @navHeld.
+  ///
+  /// In id, this message translates to:
+  /// **'Pesanan ditahan'**
+  String get navHeld;
+
+  /// No description provided for @navHeldShort.
+  ///
+  /// In id, this message translates to:
+  /// **'Tahan'**
+  String get navHeldShort;
+
+  /// No description provided for @navHistory.
+  ///
+  /// In id, this message translates to:
+  /// **'Riwayat transaksi'**
+  String get navHistory;
+
+  /// No description provided for @navHistoryShort.
+  ///
+  /// In id, this message translates to:
+  /// **'Riwayat'**
+  String get navHistoryShort;
+
+  /// No description provided for @railShift.
+  ///
+  /// In id, this message translates to:
+  /// **'Shift'**
+  String get railShift;
+
+  /// No description provided for @railStock.
+  ///
+  /// In id, this message translates to:
+  /// **'Stok'**
+  String get railStock;
+
+  /// No description provided for @sellSortName.
+  ///
+  /// In id, this message translates to:
+  /// **'Nama (A–Z)'**
+  String get sellSortName;
+
+  /// No description provided for @sellSortStock.
+  ///
+  /// In id, this message translates to:
+  /// **'Stok terbanyak'**
+  String get sellSortStock;
+
+  /// No description provided for @sellSortPriceDesc.
+  ///
+  /// In id, this message translates to:
+  /// **'Harga tertinggi'**
+  String get sellSortPriceDesc;
+
+  /// No description provided for @sellSortPriceAsc.
+  ///
+  /// In id, this message translates to:
+  /// **'Harga terendah'**
+  String get sellSortPriceAsc;
+
+  /// No description provided for @sellSort.
+  ///
+  /// In id, this message translates to:
+  /// **'Urutkan'**
+  String get sellSort;
+
+  /// No description provided for @sellViewLarge.
+  ///
+  /// In id, this message translates to:
+  /// **'Kartu besar'**
+  String get sellViewLarge;
+
+  /// No description provided for @sellViewSmall.
+  ///
+  /// In id, this message translates to:
+  /// **'Kartu kecil'**
+  String get sellViewSmall;
+
+  /// No description provided for @sellViewList.
+  ///
+  /// In id, this message translates to:
+  /// **'Daftar'**
+  String get sellViewList;
+
+  /// No description provided for @cartPickCustomer.
+  ///
+  /// In id, this message translates to:
+  /// **'Pilih pelanggan (opsional)'**
+  String get cartPickCustomer;
+
+  /// No description provided for @cartNoteHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Tambah catatan untuk pesanan ini'**
+  String get cartNoteHint;
+
+  /// No description provided for @cartCashReceived.
+  ///
+  /// In id, this message translates to:
+  /// **'Uang diterima'**
+  String get cartCashReceived;
+
+  /// No description provided for @cartCashHint.
+  ///
+  /// In id, this message translates to:
+  /// **'Masukkan nominal tunai'**
+  String get cartCashHint;
+
+  /// No description provided for @cartEmptyTitle.
+  ///
+  /// In id, this message translates to:
+  /// **'Siap untuk pelanggan berikutnya'**
+  String get cartEmptyTitle;
+
+  /// No description provided for @backToRegister.
+  ///
+  /// In id, this message translates to:
+  /// **'Kembali ke kasir'**
+  String get backToRegister;
+
+  /// No description provided for @heldSubtitle.
+  ///
+  /// In id, this message translates to:
+  /// **'Lanjutkan atau batalkan pesanan yang ditahan.'**
+  String get heldSubtitle;
+
+  /// No description provided for @heldResume.
+  ///
+  /// In id, this message translates to:
+  /// **'Lanjutkan'**
+  String get heldResume;
+
+  /// No description provided for @historySubtitle.
+  ///
+  /// In id, this message translates to:
+  /// **'Transaksi hari ini di kasir ini.'**
+  String get historySubtitle;
+
+  /// No description provided for @historyAverage.
+  ///
+  /// In id, this message translates to:
+  /// **'Rata-rata'**
+  String get historyAverage;
+
+  /// No description provided for @historyTotal.
+  ///
+  /// In id, this message translates to:
+  /// **'Total omzet'**
+  String get historyTotal;
+
+  /// No description provided for @historySearch.
+  ///
+  /// In id, this message translates to:
+  /// **'Cari nomor atau pelanggan'**
+  String get historySearch;
+
+  /// No description provided for @historyPick.
+  ///
+  /// In id, this message translates to:
+  /// **'Pilih transaksi di sebelah kiri'**
+  String get historyPick;
+
+  /// No description provided for @historyPayment.
+  ///
+  /// In id, this message translates to:
+  /// **'Metode bayar'**
+  String get historyPayment;
+
+  /// No description provided for @historyDetail.
+  ///
+  /// In id, this message translates to:
+  /// **'Struk, batal & refund'**
+  String get historyDetail;
+
+  /// No description provided for @shiftReconcile.
+  ///
+  /// In id, this message translates to:
+  /// **'Rekap & tutup shift'**
+  String get shiftReconcile;
+
+  /// No description provided for @shiftCashSales.
+  ///
+  /// In id, this message translates to:
+  /// **'Tunai masuk dan keluar'**
+  String get shiftCashSales;
+
+  /// No description provided for @stockSubtitle.
+  ///
+  /// In id, this message translates to:
+  /// **'Pantau stok menipis dan sesuaikan stok langsung dari kasir.'**
+  String get stockSubtitle;
+
+  /// No description provided for @stockTotalSku.
+  ///
+  /// In id, this message translates to:
+  /// **'Total SKU'**
+  String get stockTotalSku;
+
+  /// No description provided for @stockTotalUnits.
+  ///
+  /// In id, this message translates to:
+  /// **'Total unit'**
+  String get stockTotalUnits;
+
+  /// No description provided for @stockLowCount.
+  ///
+  /// In id, this message translates to:
+  /// **'Stok menipis'**
+  String get stockLowCount;
+
+  /// No description provided for @languageSwitch.
+  ///
+  /// In id, this message translates to:
+  /// **'Ganti bahasa'**
+  String get languageSwitch;
+
+  /// No description provided for @cartChangeDue.
+  ///
+  /// In id, this message translates to:
+  /// **'Kembalian: {amount}'**
+  String cartChangeDue(String amount);
+
+  /// No description provided for @cartShort.
+  ///
+  /// In id, this message translates to:
+  /// **'Kurang: {amount}'**
+  String cartShort(String amount);
+
+  /// No description provided for @cartDiscountPercent.
+  ///
+  /// In id, this message translates to:
+  /// **'Diskon {value}'**
+  String cartDiscountPercent(String value);
 }
 
 class _AppLocalizationsDelegate

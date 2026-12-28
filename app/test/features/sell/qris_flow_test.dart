@@ -317,7 +317,7 @@ void main() {
     await tester.pumpAndSettle();
     await waitForToasts(tester);
     await go(tester, container, AppRoutes.orders);
-    await tester.tap(find.text('Ditahan (1)'));
+    await tester.tap(find.byKey(const Key('terminal-nav-held')));
     await tester.pumpAndSettle();
     await tapKey(tester, 'order-cancel-${held.orderNumber}');
     expect(find.textContaining('sudah diterima'), findsOneWidget);
@@ -349,6 +349,7 @@ void main() {
     await tapKey(tester, 'sell-item-MIE-GRG-ORI');
     await tapKey(tester, 'sell-hold');
     await waitForToasts(tester);
+    final first = await db.select(db.localOrders).getSingle();
 
     // Start a second order and pay via dynamic QRIS.
     await startQris(tester);
@@ -359,10 +360,10 @@ void main() {
 
     // Try to resume the held order: must be blocked.
     await go(tester, container, AppRoutes.orders);
-    await tester.tap(find.text('Ditahan (1)'));
+    // The paid bill is held too, from the moment the money arrived.
+    await tester.tap(find.byKey(const Key('terminal-nav-held')));
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining(RegExp('^PST-T1-')).first);
-    await tester.pumpAndSettle();
+    await tapKey(tester, 'order-${first.orderNumber}');
 
     expect(find.textContaining('sudah diterima'), findsOneWidget);
     expect(container.read(cartControllerProvider).orderId, activeOrderId);

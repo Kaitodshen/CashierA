@@ -1557,7 +1557,7 @@
     }
   },
   "auditSystem": "Sistem",
-  "auditActionName": "{action, select, shift_opened{Shift dibuka} shift_closed{Shift ditutup} cash_movement_in{Kas masuk} cash_movement_out{Kas keluar} order_voided{Transaksi di-void} order_refunded{Refund} order_cancelled{Tagihan dibatalkan} order_discount_approved{Diskon disetujui} pos_drawer_open_no_sale{Laci dibuka tanpa transaksi} receipt_reprinted{Struk dicetak ulang} device_paired{Terminal dipasangkan} device_revoked{Terminal dicabut} device_pairing_code_created{Kode pasang dibuat} employee_pin_set{PIN diatur} catalog_imported{Katalog diimpor} kasbon_repayment{Pembayaran kasbon} other{{action}}}",
+  "auditActionName": "{action, select, shift_opened{Shift dibuka} shift_closed{Shift ditutup} cash_movement_in{Kas masuk} cash_movement_out{Kas keluar} order_voided{Transaksi di-void} order_refunded{Refund} order_cancelled{Tagihan dibatalkan} order_discount_approved{Diskon disetujui} pos_drawer_open_no_sale{Laci dibuka tanpa transaksi} receipt_reprinted{Struk dicetak ulang} device_paired{Terminal dipasangkan} device_replaced{Terminal diganti pasangan baru} device_revoked{Terminal dicabut} device_pairing_code_created{Kode pasang dibuat} employee_pin_set{PIN diatur} catalog_imported{Katalog diimpor} kasbon_repayment{Pembayaran kasbon} other{{action}}}",
   "@auditActionName": {
     "placeholders": {
       "action": {
@@ -2465,7 +2465,7 @@
   "settingsTerminal": "Terminal & sinkronisasi",
   "settingsOpenSync": "Buka sinkronisasi",
   "settingsVisualEffects": "Efek visual",
-  "settingsVisualEffectsHint": "Blur kaca di bar atas dan dialog. Matikan di tablet yang lambat.",
+  "settingsVisualEffectsHint": "Halaman di belakang dialog dibuat buram. Matikan di tablet yang lambat.",
   "settingsPaper": "Kertas struk {mm} mm",
   "@settingsPaper": {
     "placeholders": {
@@ -2597,5 +2597,139 @@
   "setPasswordTooShort": "Password minimal 8 karakter.",
   "setPasswordMismatch": "Password tidak sama.",
   "setPasswordLinkExpired": "Link undangan sudah tidak berlaku. Minta owner mengirim undangan baru.",
-  "setPasswordToSignIn": "Ke halaman login"
+  "setPasswordToSignIn": "Ke halaman login",
+  "pairUnsent": "Masih ada {count} penjualan atau perubahan yang belum terkirim di perangkat ini. Pasangkan ke toko yang sama untuk mengirimnya.",
+  "@pairUnsent": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pairDiscardTitle": "Arsipkan penjualan yang belum terkirim?",
+  "pairDiscardBody": "Kode ini untuk toko lain. Ada {count} penjualan atau perubahan toko sebelumnya yang belum terkirim. Jika beralih toko, data tersebut akan diarsipkan di perangkat ini dan tidak lagi disinkronkan secara otomatis.",
+  "@pairDiscardBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pairDiscardConfirm": "Arsipkan dan pasangkan",
+  "pairDeclined": "Tidak dipasangkan. Tidak ada yang dihapus. Minta kode baru untuk toko sebelumnya.",
+  "ordersStatusHeldPaid": "QRIS dibayar",
+  "returnQrisVoid": "{amount} dibayar lewat QRIS dan belum dikembalikan. Kembalikan ke pelanggan dari dashboard Midtrans.",
+  "@returnQrisVoid": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "returnQrisRefund": "{amount} di-refund lewat QRIS tetapi belum dikembalikan. Kembalikan ke pelanggan dari dashboard Midtrans.",
+  "@returnQrisRefund": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "qrisLeave": "Tetap keluar",
+  "qrisLeft": "QR belum dibatalkan. Pastikan pelanggan tidak membayarnya. Kalau terbayar, muncul di back office sebagai dibayar tanpa penjualan.",
+  "qrisNotSaved": "Pembayaran QRIS sudah masuk, tetapi bill belum tersimpan ({reason}). Selesaikan penjualannya sekarang.",
+  "@qrisNotSaved": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "gatewayReturnDue": "Kembalikan {amount}",
+  "@gatewayReturnDue": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "gatewayReturnTotal": "Harus dikembalikan ke pelanggan {amount} ({count})",
+  "@gatewayReturnTotal": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "gatewayReturnHint": "Penjualan ini di-void atau di-refund lewat QRIS. Aplikasi tidak mengirim uang kembali: periksa satu per satu di dashboard Midtrans. Daftar ini tetap menampilkannya setelah uang dikembalikan.",
+  "sellStockLow": "Sisa {qty}",
+  "@sellStockLow": {
+    "placeholders": {
+      "qty": {
+        "type": "String"
+      }
+    }
+  },
+  "navHeld": "Pesanan ditahan",
+  "navHeldShort": "Tahan",
+  "navHistory": "Riwayat transaksi",
+  "navHistoryShort": "Riwayat",
+  "railShift": "Shift",
+  "railStock": "Stok",
+  "sellSortName": "Nama (A–Z)",
+  "sellSortStock": "Stok terbanyak",
+  "sellSortPriceDesc": "Harga tertinggi",
+  "sellSortPriceAsc": "Harga terendah",
+  "sellSort": "Urutkan",
+  "sellViewLarge": "Kartu besar",
+  "sellViewSmall": "Kartu kecil",
+  "sellViewList": "Daftar",
+  "cartPickCustomer": "Pilih pelanggan (opsional)",
+  "cartNoteHint": "Tambah catatan untuk pesanan ini",
+  "cartCashReceived": "Uang diterima",
+  "cartCashHint": "Masukkan nominal tunai",
+  "cartEmptyTitle": "Siap untuk pelanggan berikutnya",
+  "backToRegister": "Kembali ke kasir",
+  "heldSubtitle": "Lanjutkan atau batalkan pesanan yang ditahan.",
+  "heldResume": "Lanjutkan",
+  "historySubtitle": "Transaksi hari ini di kasir ini.",
+  "historyAverage": "Rata-rata",
+  "historyTotal": "Total omzet",
+  "historySearch": "Cari nomor atau pelanggan",
+  "historyPick": "Pilih transaksi di sebelah kiri",
+  "historyPayment": "Metode bayar",
+  "historyDetail": "Struk, batal & refund",
+  "shiftReconcile": "Rekap & tutup shift",
+  "shiftCashSales": "Tunai masuk dan keluar",
+  "stockSubtitle": "Pantau stok menipis dan sesuaikan stok langsung dari kasir.",
+  "stockTotalSku": "Total SKU",
+  "stockTotalUnits": "Total unit",
+  "stockLowCount": "Stok menipis",
+  "languageSwitch": "Ganti bahasa",
+  "cartChangeDue": "Kembalian: {amount}",
+  "@cartChangeDue": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "cartShort": "Kurang: {amount}",
+  "@cartShort": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "cartDiscountPercent": "Diskon {value}",
+  "@cartDiscountPercent": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  }
 }
