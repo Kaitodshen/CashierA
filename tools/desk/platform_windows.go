@@ -9,14 +9,24 @@ import (
 )
 
 func system(name string, args ...string) *exec.Cmd {
-	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", name), args...)
+	root := os.Getenv("SystemRoot")
+	if !filepath.IsAbs(root) {
+		return nil
+	}
+	cmd := exec.Command(filepath.Join(root, "System32", name), args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	return cmd
 }
+
 func altRunning() bool {
-	out, err := system("tasklist.exe", "/FI", "IMAGENAME eq AltServer.exe", "/FO", "CSV", "/NH").Output()
+	cmd := system("tasklist.exe", "/FI", "IMAGENAME eq AltServer.exe", "/FO", "CSV", "/NH")
+	if cmd == nil {
+		return false
+	}
+	out, err := cmd.Output()
 	return err == nil && strings.Contains(strings.ToLower(string(out)), `"altserver.exe"`)
 }
+
 func startAlt() bool {
 	if altRunning() {
 		return true
@@ -28,7 +38,8 @@ func startAlt() bool {
 		}
 		for _, parts := range []string{"AltServer", "AltStore"} {
 			path := filepath.Join(root, parts, "AltServer.exe")
-			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			info, err := os.Lstat(path)
+			if err == nil && info.Mode()&os.ModeSymlink == 0 && info.Mode().IsRegular() {
 				cmd := exec.Command(path)
 				cmd.Dir = filepath.Dir(path)
 				if cmd.Start() == nil {
@@ -40,14 +51,21 @@ func startAlt() bool {
 	}
 	return false
 }
-func openPanel() { _ = system("rundll32.exe", "url.dll,FileProtocolHandler", origin+"/ipad").Run() }
+
+func openPanel(panelURL string) {
+	if cmd := system("rundll32.exe", "url.dll,FileProtocolHandler", panelURL); cmd != nil {
+		_ = cmd.Run()
+	}
+}
 
 func openStartupFolder() {
-	path := filepath.Join(os.Getenv("SystemRoot"), "explorer.exe")
-	if filepath.IsAbs(path) {
-		cmd := exec.Command(path, "shell:startup")
-		if cmd.Start() == nil {
-			go cmd.Wait()
-		}
+	root := os.Getenv("SystemRoot")
+	if !filepath.IsAbs(root) {
+		return
+	}
+	path := filepath.Join(root, "explorer.exe")
+	cmd := exec.Command(path, "shell:startup")
+	if cmd.Start() == nil {
+		go cmd.Wait()
 	}
 }

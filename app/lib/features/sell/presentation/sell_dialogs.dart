@@ -138,6 +138,7 @@ Future<String?> showTextDialog(
   required String label,
   String initial = '',
   int minLength = 0,
+  int? maxLength,
   String? tooShort,
   bool upperCase = false,
 }) => showDialog<String>(
@@ -147,6 +148,7 @@ Future<String?> showTextDialog(
     label: label,
     initial: initial,
     minLength: minLength,
+    maxLength: maxLength,
     tooShort: tooShort,
     upperCase: upperCase,
   ),
@@ -159,6 +161,7 @@ class _TextDialog extends StatefulWidget {
     required this.initial,
     required this.minLength,
     required this.upperCase,
+    this.maxLength,
     this.tooShort,
   });
 
@@ -166,6 +169,7 @@ class _TextDialog extends StatefulWidget {
   final String label;
   final String initial;
   final int minLength;
+  final int? maxLength;
   final String? tooShort;
   final bool upperCase;
 
@@ -199,6 +203,10 @@ class _TextDialogState extends State<_TextDialog> {
           key: const Key('text-dialog-field'),
           controller: _controller,
           autofocus: true,
+          inputFormatters: [
+            if (widget.maxLength != null)
+              LengthLimitingTextInputFormatter(widget.maxLength),
+          ],
           textCapitalization: widget.upperCase
               ? TextCapitalization.characters
               : TextCapitalization.sentences,
@@ -325,22 +333,36 @@ class _QuantityDialogState extends State<_QuantityDialog> {
   }
 }
 
-/// A colleague with [permission] approves with their PIN, offline. Returns
-/// who approved, or null.
+/// A colleague with [permission] (and any [extraPermissions]) approves with
+/// their PIN, offline. Returns who approved, or null.
 Future<StaffMember?> showApprovalDialog(
   BuildContext context, {
   required String permission,
   required String reason,
+  Set<String> extraPermissions = const {},
+  String? excludeEmployeeId,
 }) => showDialog<StaffMember>(
   context: context,
-  builder: (_) => _ApprovalDialog(permission: permission, reason: reason),
+  builder: (_) => _ApprovalDialog(
+    permission: permission,
+    extraPermissions: extraPermissions,
+    reason: reason,
+    excludeEmployeeId: excludeEmployeeId,
+  ),
 );
 
 class _ApprovalDialog extends ConsumerStatefulWidget {
-  const new({required this.permission, required this.reason});
+  const new({
+    required this.permission,
+    required this.extraPermissions,
+    required this.reason,
+    this.excludeEmployeeId,
+  });
 
   final String permission;
+  final Set<String> extraPermissions;
   final String reason;
+  final String? excludeEmployeeId;
 
   @override
   ConsumerState<_ApprovalDialog> createState() => _ApprovalDialogState();
@@ -350,6 +372,12 @@ class _ApprovalDialogState extends ConsumerState<_ApprovalDialog> {
   StaffMember? _approver;
   String? _error;
   bool _busy = false;
+
+  bool _allowed(StaffMember s) =>
+      s.isActive &&
+      s.can(widget.permission) &&
+      widget.extraPermissions.every(s.can) &&
+      s.employeeId != widget.excludeEmployeeId;
 
   Future<void> _check(String pin) async {
     if (_busy) return;
@@ -365,7 +393,7 @@ class _ApprovalDialogState extends ConsumerState<_ApprovalDialog> {
           .read(pinVerifierProvider)
           .verify(approver.employeeId, pin);
       if (!mounted) return;
-      if (result is PinOk && result.staff.can(widget.permission)) {
+      if (result is PinOk && _allowed(result.staff)) {
         Navigator.of(context).pop(result.staff);
         return;
       }
@@ -389,7 +417,7 @@ class _ApprovalDialogState extends ConsumerState<_ApprovalDialog> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final approvers = (ref.watch(rosterProvider).value ?? const [])
-        .where((s) => s.can(widget.permission))
+        .where(_allowed)
         .toList();
     return GlassDialog(
       title: Text(l10n.approvalTitle),
@@ -427,7 +455,11 @@ class _ApprovalDialogState extends ConsumerState<_ApprovalDialog> {
                     ),
                   ),
                 const SizedBox(height: AppSpacing.md),
-                PinPad(onSubmitted: _check, enabled: !_busy),
+                PinPad(
+                  onSubmitted: _check,
+                  enabled: !_busy,
+                  allowKeyboard: false,
+                ),
               ],
             ],
           ),

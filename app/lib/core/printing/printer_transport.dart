@@ -14,6 +14,17 @@ class PrinterException implements Exception {
   final String code;
   final String? detail;
 
+  /// Only these failures establish that no bytes were dispatched.
+  bool get beforeDispatch => const {
+    'not_configured',
+    'unsupported',
+    'invalid_address',
+    'connect_failed',
+    'no_drawer',
+    'paper_out',
+    'cover_open',
+  }.contains(code);
+
   @override
   String toString() => detail == null ? code : '$code: $detail';
 }

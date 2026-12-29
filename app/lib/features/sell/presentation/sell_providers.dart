@@ -102,7 +102,20 @@ class CartController extends _$CartController {
   static const _uuid = Uuid();
 
   @override
-  Cart build() => _fresh();
+  Cart build() {
+    ref.listen(sessionControllerProvider, (previous, next) {
+      final prevDevice = previous?.value?.device;
+      final nextDevice = next.value?.device;
+      if (prevDevice != null &&
+          (nextDevice == null || nextDevice.storeId != prevDevice.storeId)) {
+        state = _fresh();
+      }
+    });
+    return _fresh();
+  }
+
+  bool get _paymentLocked =>
+      state.gatewayTenders.isNotEmpty || state.pendingQris != null;
 
   Cart _fresh() => Cart(orderId: _uuid.v7(), startedAt: clock.now());
 
@@ -112,6 +125,7 @@ class CartController extends _$CartController {
     Qty? quantity,
     List<CartModifier> modifiers = const [],
   }) {
+    if (_paymentLocked) return;
     final line = CartLine(
       id: _uuid.v7(),
       variantId: item.variantId,
@@ -146,28 +160,36 @@ class CartController extends _$CartController {
   }
 
   void setQuantity(String lineId, Qty quantity) {
+    if (_paymentLocked) return;
     if (quantity.milli <= 0) return remove(lineId);
     _update(lineId, (l) => l.copyWith(quantity: quantity), clearApproval: true);
   }
 
   void step(String lineId, int delta) {
+    if (_paymentLocked) return;
     final line = state.lines.where((l) => l.id == lineId).firstOrNull;
     if (line == null) return;
     setQuantity(lineId, Qty(line.quantity.milli + delta * 1000));
   }
 
-  void remove(String lineId) => state = state.copyWith(
-    lines: state.lines.where((l) => l.id != lineId).toList(),
-    clearApproval: true,
-  );
+  void remove(String lineId) {
+    if (_paymentLocked) return;
+    state = state.copyWith(
+      lines: state.lines.where((l) => l.id != lineId).toList(),
+      clearApproval: true,
+    );
+  }
 
-  void setLineDiscount(String lineId, DiscountSpec? discount) => _update(
-    lineId,
-    (l) => discount == null
-        ? l.copyWith(clearDiscount: true)
-        : l.copyWith(manualDiscount: discount),
-    clearApproval: true,
-  );
+  void setLineDiscount(String lineId, DiscountSpec? discount) {
+    if (_paymentLocked) return;
+    _update(
+      lineId,
+      (l) => discount == null
+          ? l.copyWith(clearDiscount: true)
+          : l.copyWith(manualDiscount: discount),
+      clearApproval: true,
+    );
+  }
 
   void setLineNote(String lineId, String note) => _update(
     lineId,
@@ -176,9 +198,12 @@ class CartController extends _$CartController {
         : l.copyWith(note: note.trim()),
   );
 
-  void setBillDiscount(DiscountSpec? discount) => state = discount == null
-      ? state.copyWith(clearBillDiscount: true, clearApproval: true)
-      : state.copyWith(billDiscount: discount, clearApproval: true);
+  void setBillDiscount(DiscountSpec? discount) {
+    if (_paymentLocked) return;
+    state = discount == null
+        ? state.copyWith(clearBillDiscount: true, clearApproval: true)
+        : state.copyWith(billDiscount: discount, clearApproval: true);
+  }
 
   /// Records who approved the manual discounts (or clears it).
   void setApprover(String? employeeId) => state = employeeId == null
@@ -186,6 +211,7 @@ class CartController extends _$CartController {
       : state.copyWith(approvedBy: employeeId);
 
   void setCustomer(CartCustomer? customer) {
+    if (_paymentLocked) return;
     if (customer == null) {
       state = state.copyWith(clearCustomer: true, clearApproval: true);
       return;
@@ -203,22 +229,28 @@ class CartController extends _$CartController {
       ? state.copyWith(clearNote: true)
       : state.copyWith(note: note);
 
-  void setVoucher(String? code) => state = code == null
-      ? state.copyWith(clearVoucher: true, clearApproval: true)
-      : state.copyWith(
-          voucherCode: code.trim().toUpperCase(),
-          clearApproval: true,
-        );
+  void setVoucher(String? code) {
+    if (_paymentLocked) return;
+    state = code == null
+        ? state.copyWith(clearVoucher: true, clearApproval: true)
+        : state.copyWith(
+            voucherCode: code.trim().toUpperCase(),
+            clearApproval: true,
+          );
+  }
 
   /// Points to spend on this bill (0 removes them).
-  void setPointsToRedeem(int points) => state = state.copyWith(
-    pointsToRedeem: points < 0 ? 0 : points,
-    clearApproval: true,
-  );
+  void setPointsToRedeem(int points) {
+    if (_paymentLocked) return;
+    state = state.copyWith(
+      pointsToRedeem: points < 0 ? 0 : points,
+      clearApproval: true,
+    );
+  }
 
   void resume(LocalOrderRow order) {
     // The held snapshot can predate a payment on this very same bill.
-    if (state.gatewayTenders.isNotEmpty) return;
+    if (state.gatewayTenders.isNotEmpty || state.pendingQris != null) return;
     state = Cart.fromJson(
       (jsonDecode(order.cartJson) as Map).cast<String, dynamic>(),
     );
@@ -231,6 +263,9 @@ class CartController extends _$CartController {
     state = state.copyWith(
       orderNumber: held.orderNumber,
       version: held.version,
+      pendingQris: held.pendingQris,
+      splitTenders: held.splitTenders,
+      clearPendingQris: held.pendingQris == null,
     );
   }
 
@@ -241,15 +276,19 @@ class CartController extends _$CartController {
     required String tableId,
     required String tableName,
     required int guests,
-  }) => state = state.copyWith(
-    orderType: 'dine_in',
-    tableId: tableId,
-    tableName: tableName,
-    guestCount: guests,
-  );
+  }) {
+    if (_paymentLocked) return;
+    state = state.copyWith(
+      orderType: 'dine_in',
+      tableId: tableId,
+      tableName: tableName,
+      guestCount: guests,
+    );
+  }
 
   /// A payment the gateway confirmed (kept with the bill).
   void addGatewayTender(Tender tender) => state = state.copyWith(
+    clearPendingQris: true,
     gatewayTenders: [
       for (final t in state.gatewayTenders)
         if (t.id != tender.id) t,
@@ -258,7 +297,10 @@ class CartController extends _$CartController {
   );
 
   /// Back to a takeaway bill.
-  void clearTable() => state = state.copyWith(clearTable: true);
+  void clearTable() {
+    if (_paymentLocked) return;
+    state = state.copyWith(clearTable: true);
+  }
 
   void _update(
     String lineId,

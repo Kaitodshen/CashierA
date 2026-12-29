@@ -7,9 +7,9 @@ list(APPEND FLUTTER_PLUGIN_LIST
   connectivity_plus
   flutter_inappwebview_windows
   flutter_secure_storage_windows
-  flutter_thermal_printer
   printing
   universal_ble
+  flutter_thermal_printer
   url_launcher_windows
 )
 

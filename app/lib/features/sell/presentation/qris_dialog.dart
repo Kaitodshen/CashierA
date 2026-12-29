@@ -4,7 +4,6 @@ import 'package:barcode/barcode.dart';
 import 'package:cashiera/core/design_system/tokens.dart';
 import 'package:cashiera/core/design_system/widgets/buttons.dart';
 import 'package:cashiera/core/design_system/widgets/glass.dart';
-import 'package:cashiera/core/design_system/widgets/toasts.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
 import 'package:cashiera/core/payments/payment_gateway.dart';
 import 'package:cashiera_core/cashiera_core.dart';
@@ -56,45 +55,37 @@ String chargeErrorText(AppLocalizations l10n, Object e) => switch (e) {
   _ => l10n.qrisError('$e'),
 };
 
-/// Shows a dynamic QRIS for [amount] and waits. Returns the paid charge, or
-/// null when it was cancelled, expired or failed and the cashier closed it.
+/// Only a confirmed final result releases a reservation. Null parks the
+/// unresolved bill so another payment cannot be collected accidentally.
 Future<QrisCharge?> showQrisDialog(
   BuildContext context, {
   required PaymentGateway gateway,
-  required String storeId,
-  required String paymentMethodId,
-  required String orderId,
+  required Future<QrisRequest> Function(String id) prepare,
   required Money amount,
-  String? orderNumber,
+  String? attemptId,
 }) => showDialog<QrisCharge>(
   context: context,
   barrierDismissible: false,
   builder: (_) => _QrisDialog(
     gateway: gateway,
-    storeId: storeId,
-    paymentMethodId: paymentMethodId,
-    orderId: orderId,
-    orderNumber: orderNumber,
+    prepare: prepare,
     amount: amount,
+    attemptId: attemptId,
   ),
 );
 
 class _QrisDialog extends StatefulWidget {
   const new({
     required this.gateway,
-    required this.storeId,
-    required this.paymentMethodId,
-    required this.orderId,
+    required this.prepare,
     required this.amount,
-    this.orderNumber,
+    required this.attemptId,
   });
 
   final PaymentGateway gateway;
-  final String storeId;
-  final String paymentMethodId;
-  final String orderId;
-  final String? orderNumber;
+  final Future<QrisRequest> Function(String id) prepare;
   final Money amount;
+  final String? attemptId;
 
   @override
   State<_QrisDialog> createState() => _QrisDialogState();
@@ -125,6 +116,7 @@ class _QrisDialogState extends State<_QrisDialog> {
   @override
   void initState() {
     super.initState();
+    _attemptId = widget.attemptId;
     unawaited(_create());
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && _charge?.state == ChargeState.pending) setState(() {});
@@ -155,6 +147,7 @@ class _QrisDialogState extends State<_QrisDialog> {
       if (old != null && old.state == ChargeState.pending) {
         try {
           final result = await widget.gateway.cancel(old.id);
+          _validate(result);
           if (!result.state.isFinal) {
             throw const GatewayException('cancel_failed');
           }
@@ -183,17 +176,11 @@ class _QrisDialogState extends State<_QrisDialog> {
       });
       if (old != null) _attemptId = null;
       final id = _attemptId ??= _uuid.v7();
-      final charge = await widget.gateway.createQris(
-        QrisRequest(
-          chargeId: id,
-          storeId: widget.storeId,
-          paymentMethodId: widget.paymentMethodId,
-          orderId: widget.orderId,
-          orderNumber: widget.orderNumber,
-          amount: widget.amount,
-        ),
-      );
+      final request = await widget.prepare(id);
       if (!mounted) return;
+      final charge = await widget.gateway.createQris(request);
+      if (!mounted) return;
+      _validate(charge);
       if (charge.state == ChargeState.paid) {
         _close(charge);
         return;
@@ -210,9 +197,45 @@ class _QrisDialogState extends State<_QrisDialog> {
     }
   }
 
+  void _validate(QrisCharge charge) {
+    if (charge.id != _attemptId ||
+        charge.amount.rupiah != widget.amount.rupiah ||
+        (charge.state == ChargeState.paid &&
+            (charge.providerRef?.trim().isEmpty ?? true)) ||
+        (_charge?.providerRef != null &&
+            _charge?.providerRef != charge.providerRef)) {
+      throw const GatewayException('gateway_unverified');
+    }
+  }
+
+  Future<void> _refresh() async {
+    if (_busy || _charge == null) return;
+    setState(() => _busy = true);
+    try {
+      final result = await widget.gateway.refresh(_charge!.id);
+      if (!mounted || _closed) return;
+      _validate(result);
+      _onUpdate(result);
+    } on Object catch (e) {
+      if (mounted && !_closed) setState(() => _error = e);
+    } finally {
+      if (mounted && !_closed) setState(() => _busy = false);
+    }
+  }
+
   void _onUpdate(QrisCharge c) {
     if (!mounted || _closed || c.id != _attemptId) return;
-    setState(() => _charge = c);
+    try {
+      _validate(c);
+    } on GatewayException catch (e) {
+      setState(() => _error = e);
+      return;
+    }
+    if (_charge?.state.isFinal ?? false) return;
+    setState(() {
+      _charge = c;
+      _error = null;
+    });
     if (c.state == ChargeState.paid) _close(c);
   }
 
@@ -233,15 +256,12 @@ class _QrisDialogState extends State<_QrisDialog> {
     });
     try {
       final result = await widget.gateway.cancel(charge.id);
+      _validate(result);
       if (!result.state.isFinal) {
         throw const GatewayException('cancel_failed');
       }
       if (!mounted) return;
-      if (result.state == ChargeState.paid) {
-        _close(result);
-      } else {
-        _close();
-      }
+      _close(result);
     } on Object catch (e) {
       // Not cancelled: keep showing the QR, the customer may still pay.
       if (mounted) {
@@ -252,13 +272,6 @@ class _QrisDialogState extends State<_QrisDialog> {
         });
       }
     }
-  }
-
-  /// Leaves a QR that could not be cancelled (no network). It may still be
-  /// paid; the back office then lists it as paid without a sale.
-  void _leave() {
-    AppToast.error(context, context.l10n.qrisLeft);
-    _close();
   }
 
   @override
@@ -294,7 +307,7 @@ class _QrisDialogState extends State<_QrisDialog> {
           if (charge.qrString != null)
             QrCodeView(charge.qrString!, key: const Key('qris-code')),
           const SizedBox(height: AppSpacing.md),
-          Text(l10n.qrisScan),
+          Text(charge.qrString == null ? l10n.qrisUnconfirmed : l10n.qrisScan),
           if (mm != null) Text(l10n.qrisExpiresIn('$mm:$ss')),
           if (_error != null)
             Text(
@@ -347,10 +360,16 @@ class _QrisDialogState extends State<_QrisDialog> {
           child: SingleChildScrollView(child: Center(child: body)),
         ),
         actions: [
+          if (serverPending)
+            TextButton(
+              key: const Key('qris-refresh'),
+              onPressed: _busy ? null : _refresh,
+              child: Text(l10n.qrisCheckStatus),
+            ),
           if (_cancelFailed && serverPending)
             TextButton(
               key: const Key('qris-leave'),
-              onPressed: _busy ? null : _leave,
+              onPressed: _busy ? null : _close,
               child: Text(l10n.qrisLeave),
             ),
           if (!pending && (charge != null || _error != null))
@@ -368,7 +387,9 @@ class _QrisDialogState extends State<_QrisDialog> {
           else
             PrimaryButton(
               key: const Key('qris-close'),
-              onPressed: _busy ? null : (serverPending ? _cancel : _close),
+              onPressed: _busy
+                  ? null
+                  : (serverPending ? _cancel : () => _close(charge)),
               label: l10n.commonClose,
             ),
         ],

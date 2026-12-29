@@ -46,12 +46,13 @@ class AppDatabase extends _$AppDatabase {
   new(super.e);
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
       await m.createAll();
+      await _createReceiptJobs();
       await _createIndexes();
     },
     onUpgrade: (m, from, to) async {
@@ -111,11 +112,32 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(localReceivablePayments);
         await _createKasbonIndexes();
       }
+      if (from < 6) await _createReceiptJobs();
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
+      // A previous process may have stopped after sending bytes. Never
+      // replay an automatic pulse or assume a receipt failed in that gap.
+      await customStatement('''
+        UPDATE receipt_jobs SET automatic = 0,
+          state = CASE WHEN state = 'sending' THEN 'uncertain' ELSE state END,
+          drawer = CASE drawer WHEN 'sending' THEN 'uncertain'
+                     WHEN 'queued' THEN 'missed' ELSE drawer END
+        WHERE automatic = 1 OR state = 'sending' OR drawer IN ('queued','sending')
+      ''');
     },
   );
+
+  Future<void> _createReceiptJobs() => customStatement('''
+    CREATE TABLE receipt_jobs (
+      order_id TEXT PRIMARY KEY NOT NULL REFERENCES local_orders(id) ON DELETE CASCADE,
+      state TEXT NOT NULL CHECK (state IN ('manual','queued','sending','sent','failed','uncertain')),
+      drawer TEXT NOT NULL CHECK (drawer IN ('none','queued','sending','sent','failed','uncertain','missed')),
+      automatic INTEGER NOT NULL DEFAULT 0,
+      destination TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0
+    )
+  ''');
 
   Future<void> _createIndexes() async {
     await customStatement(

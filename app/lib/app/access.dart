@@ -31,6 +31,8 @@ bool canOpenAdmin(Principal p, String location) {
     AppRoutes.adminCustomers =>
       can('customer.manage') || can('kasbon.manage') || can('loyalty.adjust'),
     AppRoutes.adminKasbon => can('kasbon.manage'),
+    AppRoutes.adminLoyalty =>
+      can('loyalty.adjust') || can('settings.manage') || can('customer.manage'),
     AppRoutes.adminPurchaseOrders =>
       can('purchase.manage') || can('inventory.receive'),
     AppRoutes.adminTransfers =>

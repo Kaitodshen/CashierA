@@ -263,17 +263,32 @@ class PosConfigRepository {
     return null;
   }
 
+  static String _escapeLike(String value) => value
+      .replaceAll(r'\', r'\\')
+      .replaceAll('%', r'\%')
+      .replaceAll('_', r'\_');
+
   /// Customers whose name or phone contains [query], best matches first.
   Stream<List<CustomerRow>> searchCustomers(String query, {int limit = 30}) {
     final term = query.trim();
-    final select = _db.select(_db.localCustomers)
-      ..where((c) => c.isActive.equals(true));
-    if (term.isNotEmpty) {
-      select.where((c) => c.name.like('%$term%') | c.phone.like('%$term%'));
+    if (term.isEmpty) {
+      return (_db.select(_db.localCustomers)
+            ..where((c) => c.isActive.equals(true))
+            ..orderBy([(c) => OrderingTerm.asc(c.name)])
+            ..limit(limit))
+          .watch();
     }
-    select
-      ..orderBy([(c) => OrderingTerm.asc(c.name)])
-      ..limit(limit);
-    return select.watch();
+    final pattern = '%${_escapeLike(term)}%';
+    return _db
+        .customSelect(
+          'SELECT * FROM local_customers '
+          'WHERE is_active = 1 '
+          r"AND (name LIKE ?1 ESCAPE '\' OR phone LIKE ?1 ESCAPE '\') "
+          'ORDER BY name ASC LIMIT ?2',
+          variables: [Variable.withString(pattern), Variable.withInt(limit)],
+          readsFrom: {_db.localCustomers},
+        )
+        .watch()
+        .map((rows) => [for (final r in rows) _db.localCustomers.map(r.data)]);
   }
 }

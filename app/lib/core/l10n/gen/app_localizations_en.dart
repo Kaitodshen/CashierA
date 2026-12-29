@@ -1630,7 +1630,28 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get drawerOpened => 'Drawer opened.';
+  String get drawerOpened => 'Drawer request sent.';
+
+  @override
+  String get drawerCheck =>
+      'Check the drawer. If it stayed closed, request a separate approved opening.';
+
+  @override
+  String get printBusy => 'Receipt dispatch is in progress.';
+
+  @override
+  String get printPending =>
+      'Sale saved. Check the printer and retry the receipt only.';
+
+  @override
+  String get printCheckPaper =>
+      'Output is uncertain. Check the paper or shared file before issuing a copy. Do not charge again.';
+
+  @override
+  String get printCheckedCopy => 'Checked, issue copy';
+
+  @override
+  String get receiptFound => 'Receipt found, skip copy';
 
   @override
   String get drawerNotSet =>
@@ -1911,7 +1932,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Turn off for damaged goods that are thrown away.';
 
   @override
-  String get refundMethod => 'Paid back by';
+  String get refundMethod => 'Original method and remaining balance';
 
   @override
   String get refundViaCash => 'Cash';
@@ -1992,6 +2013,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String refundSlipMethod(String method) {
     return 'Paid back by: $method';
+  }
+
+  @override
+  String refundSlipPending(String method) {
+    return 'Pending provider refund ($method)';
   }
 
   @override
@@ -3822,11 +3848,30 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get qrisLeave => 'Leave anyway';
+  String get qrisCheckStatus => 'Check QRIS status';
+
+  @override
+  String get refundMethodLimit =>
+      'This exceeds the balance on that payment method. Reduce the return or select another original method.';
+
+  @override
+  String get refundExternalDue =>
+      'This records the return. Refund the customer separately through the original provider and verify the result.';
+
+  @override
+  String get independentApproval =>
+      'A different authorized employee must approve this refund.';
+
+  @override
+  String get shiftUnfinishedSplit =>
+      'Resolve the payment in Held before closing the shift. Do not collect the same payment again.';
+
+  @override
+  String get qrisLeave => 'Hold bill';
 
   @override
   String get qrisLeft =>
-      'The QR was not cancelled. Make sure the customer does not pay it. If they do, it shows in the back office as paid without a sale.';
+      'QRIS is still unconfirmed. Reopen the original bill in Held before taking another payment.';
 
   @override
   String qrisNotSaved(String reason) {
@@ -3835,7 +3880,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String gatewayReturnDue(String amount) {
-    return 'Return $amount';
+    return 'Check return of $amount';
   }
 
   @override
@@ -3845,7 +3890,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gatewayReturnHint =>
-      'These sales were voided or refunded by QRIS. The app does not send money back: check each one in the Midtrans dashboard. The list keeps showing them after you have returned the money.';
+      'The register records returns without sending money. Check the original transaction and refund history in Midtrans. A manual refund may stay listed until evidence is verified. Never refund twice.';
 
   @override
   String sellStockLow(String qty) {

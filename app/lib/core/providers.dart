@@ -25,6 +25,7 @@ import 'package:cashiera/core/sync/sync_transport.dart';
 import 'package:cashiera/features/back_office/data/back_office_backend.dart';
 import 'package:clock/clock.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -117,6 +118,7 @@ PaymentGateway? paymentGateway(Ref ref) {
     case 'midtrans':
       return SupabaseGateway(ref.watch(supabaseClientProvider));
     case 'mock':
+      if (!kDebugMode) return null;
       final gateway = MockGateway(autoPayAfter: const Duration(seconds: 8));
       ref.onDispose(() => unawaited(gateway.dispose()));
       return gateway;
@@ -215,9 +217,9 @@ class SyncScheduler extends _$SyncScheduler {
   Future<SyncRunSummary> syncNow() async {
     await _startup;
     if (!ref.mounted) return const SyncRunSummary.busy();
-    // Unpaired: the kept items wait until the till is paired again.
+    // Unpaired or not yet loaded: wait until a terminal session is active.
     final mode = ref.read(sessionControllerProvider).value?.mode;
-    if (mode != null && !isTerminalMode(mode)) {
+    if (mode == null || !isTerminalMode(mode)) {
       return const SyncRunSummary.busy();
     }
     final summary = await ref.read(syncEngineProvider).runOnce();

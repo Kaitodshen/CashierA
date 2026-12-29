@@ -16,6 +16,7 @@ import 'package:cashiera/features/sell/presentation/sell_dialogs.dart';
 import 'package:cashiera/features/sell/presentation/sell_providers.dart';
 import 'package:cashiera_core/cashiera_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:go_router/go_router.dart';
@@ -71,9 +72,9 @@ RefundSlipData refundSlip({
     ],
     totalLabel: l10n.refundTotal,
     total: Money(refund.amount),
-    methodLine: l10n.refundSlipMethod(
-      refundMethodLabel(l10n, refund.methodType),
-    ),
+    methodLine: refund.methodType == 'cash'
+        ? l10n.refundSlipMethod(refundMethodLabel(l10n, refund.methodType))
+        : l10n.refundSlipPending(refundMethodLabel(l10n, refund.methodType)),
     reasonLine: l10n.refundSlipReason(refund.reason),
   );
 }
@@ -129,6 +130,7 @@ class _RefundScreenState extends ConsumerState<RefundScreen> {
       final approver = await showApprovalDialog(
         context,
         permission: 'pos.refund',
+        excludeEmployeeId: ctx.staff.employeeId,
         reason: l10n.refundApproval(plan.total.format(), order.orderNumber),
       );
       if (approver == null || !mounted) return;
@@ -149,6 +151,9 @@ class _RefundScreenState extends ConsumerState<RefundScreen> {
       if (!mounted) return;
       AppToast.success(context, l10n.refundDone(refund.refundNumber));
       final printer = await ref.read(printerRepositoryProvider).current();
+      if (printer != null && method == 'cash' && mounted) {
+        await openDrawerIfAny(context, ref);
+      }
       if (printer != null && mounted) {
         await printSlip(
           context,
@@ -162,7 +167,6 @@ class _RefundScreenState extends ConsumerState<RefundScreen> {
               before: info,
               quantities: quantities,
             ),
-            openDrawer: method == 'cash',
           ),
         );
       }
@@ -206,10 +210,10 @@ class _RefundScreenState extends ConsumerState<RefundScreen> {
     return switch (info) {
       AsyncData(value: final data?) when order != null => () {
         if (data.fullyRefunded) return page([message(l10n.refundFull)]);
+        if (!hasShift) return page([message(l10n.shiftNoneOpen)]);
         final methods = [
-          if (hasShift) 'cash',
           for (final m in refundMethodTypes)
-            if (m != 'cash' && data.paidMethodTypes.contains(m)) m,
+            if (data.available(m) > 0) m,
         ];
         final method = methods.contains(_method)
             ? _method
@@ -220,6 +224,8 @@ class _RefundScreenState extends ConsumerState<RefundScreen> {
           refundable: data.refundable,
         );
         final theme = Theme.of(context);
+        final overLimit =
+            method != null && plan.total.rupiah > data.available(method);
 
         final lines = GlassCard(
           level: GlassLevel.solid,
@@ -263,7 +269,10 @@ class _RefundScreenState extends ConsumerState<RefundScreen> {
                   for (final m in methods)
                     ChoiceChip(
                       key: Key('refund-method-$m'),
-                      label: Text(refundMethodLabel(l10n, m)),
+                      label: Text(
+                        '${refundMethodLabel(l10n, m)} · '
+                        '${Money(data.available(m)).format()}',
+                      ),
                       selected: m == method,
                       onSelected: (_) => setState(() => _method = m),
                     ),
@@ -273,6 +282,7 @@ class _RefundScreenState extends ConsumerState<RefundScreen> {
               TextField(
                 key: const Key('refund-reason'),
                 controller: _reason,
+                inputFormatters: [LengthLimitingTextInputFormatter(250)],
                 decoration: InputDecoration(labelText: l10n.refundReason),
               ),
               const SizedBox(height: AppSpacing.lg),
@@ -302,6 +312,16 @@ class _RefundScreenState extends ConsumerState<RefundScreen> {
                   ),
                 ],
               ),
+              if (overLimit)
+                Text(
+                  l10n.refundMethodLimit,
+                  style: const TextStyle(color: AppColors.error),
+                ),
+              if (method != null && method != 'cash')
+                Text(
+                  l10n.refundExternalDue,
+                  style: const TextStyle(color: AppColors.warning),
+                ),
               if (plan.problem != null && plan.problem != RefundProblem.empty)
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.sm),
@@ -314,7 +334,8 @@ class _RefundScreenState extends ConsumerState<RefundScreen> {
               PrimaryButton(
                 key: const Key('refund-submit'),
                 expand: true,
-                onPressed: _busy || plan.problem != null || method == null
+                onPressed:
+                    _busy || plan.problem != null || method == null || overLimit
                     ? null
                     : () => _submit(order, data, plan, method),
                 icon: Icons.undo,

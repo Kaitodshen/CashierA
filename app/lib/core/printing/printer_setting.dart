@@ -44,16 +44,27 @@ class PrinterSetting {
   final bool opensCashDrawer;
   final bool autoPrint;
 
+  /// Standard raw-TCP thermal printer ports (HP JetDirect / ESC/POS).
+  static const minNetworkPort = 9100;
+  static const maxNetworkPort = 9109;
+
   /// `192.168.1.50` or `192.168.1.50:9100` → host and port (9100 when
-  /// missing). Null when [address] is not a usable network address.
-  static (String, int)? parseNetworkAddress(String address) {
+  /// missing). Restricts ports to [minNetworkPort]–[maxNetworkPort] unless
+  /// [allowAnyPort] is set for local socket tests. Null when [address] is not
+  /// a usable network address.
+  static (String, int)? parseNetworkAddress(
+    String address, {
+    bool allowAnyPort = false,
+  }) {
     final text = address.trim();
     final match = RegExp(
       r'^([A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)(?::(\d{1,5}))?$',
     ).firstMatch(text);
     if (match == null) return null;
     final port = match.group(3) == null ? 9100 : int.parse(match.group(3)!);
-    if (port < 1 || port > 65535) return null;
+    final minPort = allowAnyPort ? 1 : minNetworkPort;
+    final maxPort = allowAnyPort ? 65535 : maxNetworkPort;
+    if (port < minPort || port > maxPort) return null;
     return (match.group(1)!, port);
   }
 

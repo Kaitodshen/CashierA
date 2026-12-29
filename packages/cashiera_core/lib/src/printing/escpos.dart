@@ -90,6 +90,10 @@ class EscPosEncoder {
   /// Maximum QR payload size supported by ESC/POS `GS ( k` (Model 2).
   static const _maxQrBytes = 7089;
 
+  /// Hard cap on a single encoded ESC/POS document to prevent paper/buffer
+  /// flooding from oversized notes or headers.
+  static const int maxReceiptBytes = 64 * 1024;
+
   /// `ESC @` then `ESC p 0 25 250`: pin 2, 50 ms on, 500 ms off.
   static Uint8List drawerKick() =>
       Uint8List.fromList(const [_esc, 0x40, _esc, 0x70, 0, 25, 250]);
@@ -132,8 +136,15 @@ class EscPosEncoder {
         case PrintDrawer():
           out.add([_esc, 0x70, 0, 25, 250]);
       }
+      _checkSize(out);
     }
     return out.takeBytes();
+  }
+
+  void _checkSize(BytesBuilder out) {
+    if (out.length > maxReceiptBytes) {
+      throw ArgumentError('Encoded receipt exceeds $maxReceiptBytes bytes');
+    }
   }
 
   void _modes(
@@ -146,9 +157,12 @@ class EscPosEncoder {
     ..add([_esc, 0x45, if (bold) 1 else 0])
     ..add([_gs, 0x21, if (large) 0x11 else 0]);
 
-  void _line(BytesBuilder out, String text) => out
-    ..add(latin1.encode(text))
-    ..addByte(_lf);
+  void _line(BytesBuilder out, String text) {
+    out
+      ..add(latin1.encode(text))
+      ..addByte(_lf);
+    _checkSize(out);
+  }
 
   List<String> _rowLines(String left, String right, int width) {
     final cleanLeft = left.replaceAll('\n', ' ');

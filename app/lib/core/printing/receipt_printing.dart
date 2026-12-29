@@ -1,16 +1,14 @@
-import 'dart:convert';
-
 import 'package:cashiera/core/auth/models.dart';
 import 'package:cashiera/core/database/app_database.dart';
-import 'package:cashiera/core/pos/order_payload.dart';
 import 'package:cashiera/core/pos/pos_services.dart';
 import 'package:cashiera/core/pos/receipt.dart';
 import 'package:cashiera/core/printing/printer_service.dart';
+import 'package:cashiera/core/printing/printer_setting.dart';
+import 'package:cashiera/core/printing/printer_transport.dart';
+import 'package:cashiera/core/printing/receipt_jobs.dart';
 import 'package:cashiera/core/printing/slips.dart';
 
-/// Prints sale receipts on the thermal printer. The first print marks the
-/// order printed (so later voids need approval) only after the bytes were
-/// sent; every later print is a copy and goes to the audit log.
+/// One durable claim across thermal, system print and PDF sharing.
 class ReceiptPrinting {
   new({required this._printers, required this._orders, required this._audit});
 
@@ -18,64 +16,120 @@ class ReceiptPrinting {
   final OrderService _orders;
   final AuditService _audit;
 
-  /// Whether [order] was paid partly in cash (the drawer should open).
-  static bool tookCash(LocalOrderRow order) {
-    final payload = jsonDecode(order.payloadJson) as Map;
-    return (payload['payments'] as List? ?? const []).any(
-      (p) => (p as Map)['method_type'] == 'cash',
-    );
+  static bool tookCash(LocalOrderRow order) => ReceiptJobs.tookCash(order);
+
+  /// A failed or interrupted drawer pulse must never be retried by a print.
+  Future<void> saleDrawer(LocalOrderRow order, PrinterSetting printer) async {
+    if (!printer.opensCashDrawer || !tookCash(order)) return;
+    final jobs = _orders.receiptJobs;
+    if (!await jobs.claimDrawer(order.id, printer)) return;
+    try {
+      await _printers.kickDrawer(using: printer);
+    } on Object catch (e) {
+      await jobs.finishDrawer(
+        order.id,
+        e is PrinterException && e.beforeDispatch ? 'failed' : 'uncertain',
+      );
+      throw const PrinterException('check_drawer');
+    }
+    await jobs.finishDrawer(order.id, 'sent');
   }
 
-  /// The customer got [order]'s receipt as a PDF (shared, e-mailed,
-  /// WhatsApp): the first time it counts as printed, so a later void needs
-  /// approval; after that it is a copy and is audited.
-  Future<void> shared({
+  /// [send] returns false when a platform dialog was cancelled.
+  Future<bool> output({
     required LocalOrderRow order,
     required StaffMember staff,
     required String storeId,
+    required String channel,
+    required Future<bool> Function(bool copy) send,
+    PrinterSetting? automaticPrinter,
+    bool checkedPaper = false,
   }) async {
-    if (order.status != 'completed') return;
-    if (order.printedAt == null) {
-      await _orders.markPrinted(order.id);
-      return;
+    final jobs = _orders.receiptJobs;
+    final id = order.id;
+    final claim = await jobs.atomic(() async {
+      final fresh = await _orders.find(id);
+      if (fresh == null ||
+          fresh.status != order.status ||
+          fresh.orderNumber != order.orderNumber) {
+        throw const PosStateException('order_closed');
+      }
+      if (fresh.status != 'completed') return (old: 'skip', copy: false);
+      if (automaticPrinter != null && fresh.printedAt != null) return null;
+      final old = await jobs.begin(
+        id,
+        automatic: automaticPrinter != null,
+        printer: automaticPrinter,
+        checked: checkedPaper,
+      );
+      if (old == null) return null;
+      return (
+        old: old,
+        copy: fresh.printedAt != null || old == 'uncertain' || old == 'sent',
+      );
+    });
+    if (claim == null) return false;
+    if (claim.old == 'skip') return await send(false);
+
+    Future<void> record(String state) => jobs.atomic(() async {
+      if (state == 'sent') await _orders.markPrinted(id);
+      if (claim.copy && (state == 'sent' || state == 'uncertain')) {
+        await _audit.log(
+          storeId: storeId,
+          action: AuditService.receiptReprinted,
+          actor: staff,
+          entityType: 'order',
+          entityId: id,
+          details: {
+            'order_number': order.orderNumber,
+            'channel': channel,
+            'dispatch': state,
+          },
+        );
+      }
+      await jobs.finish(id, state);
+    });
+
+    bool sent;
+    try {
+      sent = await send(claim.copy);
+    } on Object catch (e) {
+      if (e is PrinterException && e.beforeDispatch) {
+        await jobs.finish(id, claim.copy ? claim.old : 'failed');
+      } else {
+        await record('uncertain');
+      }
+      rethrow;
     }
-    await _audit.log(
-      storeId: storeId,
-      action: AuditService.receiptReprinted,
-      actor: staff,
-      entityType: 'order',
-      entityId: order.id,
-      details: {'order_number': order.orderNumber, 'channel': 'pdf'},
-    );
+    if (!sent) {
+      await jobs.finish(id, claim.old);
+      return false;
+    }
+    await record('sent');
+    return true;
   }
 
-  /// Throws a `PrinterException` when nothing was printed; the order is then
-  /// left as it was.
-  Future<void> printOrder({
+  Future<bool> printOrder({
     required LocalOrderRow order,
     required ReceiptData receipt,
     required ReceiptLabels labels,
     required StaffMember staff,
     required String storeId,
-    bool openDrawer = false,
-  }) async {
-    final isCompleted = order.status == OrderStatus.completed.code;
-    final copy = isCompleted && order.printedAt != null;
-    await _printers.print(
-      receiptDocument(receipt, labels, openDrawer: openDrawer, copy: copy),
-    );
-    if (!isCompleted) return;
-    if (!copy) {
-      await _orders.markPrinted(order.id);
-    } else {
-      await _audit.log(
-        storeId: storeId,
-        action: AuditService.receiptReprinted,
-        actor: staff,
-        entityType: 'order',
-        entityId: order.id,
-        details: {'order_number': order.orderNumber},
+    PrinterSetting? automaticPrinter,
+    bool checkedPaper = false,
+  }) => output(
+    order: order,
+    staff: staff,
+    storeId: storeId,
+    channel: 'thermal',
+    automaticPrinter: automaticPrinter,
+    checkedPaper: checkedPaper,
+    send: (copy) async {
+      await _printers.print(
+        receiptDocument(receipt, labels, copy: copy),
+        using: automaticPrinter,
       );
-    }
-  }
+      return true;
+    },
+  );
 }

@@ -41,8 +41,10 @@ test('a notification verifies only with the right key and fields', async () => {
 });
 
 test('statuses map onto the charge states', () => {
-  assert.equal(mapStatus('settlement'), 'paid');
-  assert.equal(mapStatus('capture', 'accept'), 'paid');
+  assert.equal(mapStatus('settlement', 'accept'), 'paid');
+  assert.equal(mapStatus('settlement'), 'pending');
+  assert.equal(mapStatus('settlement', 'challenge'), 'pending');
+  assert.equal(mapStatus('capture', 'accept'), 'pending');
   assert.equal(mapStatus('capture', 'challenge'), 'pending');
   assert.equal(mapStatus('pending'), 'pending');
   assert.equal(mapStatus('expire'), 'expired');
@@ -55,7 +57,9 @@ test('rupiah amounts are positive whole numbers', () => {
   assert.equal(grossToRupiah('10000.00'), 10000);
   assert.equal(grossToRupiah(2500), 2500);
   assert.throws(() => grossToRupiah('10000.50'));
-  assert.throws(() => grossToRupiah('abc'));
+  for (const amount of ['1e4', '0xff', '1.00000000000001', '99999999999999999', '1.00 ', 'abc']) {
+    assert.throws(() => grossToRupiah(amount));
+  }
   assert.throws(() => grossToRupiah(''));
   assert.throws(() => grossToRupiah('   '));
   assert.throws(() => grossToRupiah(0));

@@ -51,6 +51,7 @@ const manager = StaffMember(
     'pos.void_after_print',
     'pos.refund',
     'pos.open_drawer',
+    'device.manage',
     'pos.discount_override',
     'shift.manage',
     'shift.cash_movement',

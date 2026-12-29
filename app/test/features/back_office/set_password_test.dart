@@ -16,6 +16,7 @@ class FakeBackend implements BackOfficeBackend {
   bool acceptFails = false;
   final accepted = <String>[];
   final passwords = <String>[];
+  int signOuts = 0;
 
   @override
   Future<void> acceptInvite(String tokenHash) async {
@@ -25,6 +26,9 @@ class FakeBackend implements BackOfficeBackend {
 
   @override
   Future<void> setPassword(String password) async => passwords.add(password);
+
+  @override
+  Future<void> signOut() async => signOuts++;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -136,7 +140,20 @@ void main() {
     await submit(t, 'abcd1234', 'abcd1234');
     expect(backend.passwords, ['abcd1234']);
     expect(session.entered, 1);
+    expect(backend.signOuts, 0);
     expect(find.text('BACK OFFICE'), findsOneWidget);
+  });
+
+  testWidgets('abandoning the screen signs out the accepted invite session', (
+    t,
+  ) async {
+    final backend = FakeBackend();
+    await pumpSetPassword(t, backend);
+    expect(backend.accepted, ['hash-123']);
+    expect(backend.signOuts, 0);
+    await t.pumpWidget(const SizedBox());
+    await t.pumpAndSettle();
+    expect(backend.signOuts, 1);
   });
 
   testWidgets('the form fits a short phone', (t) async {

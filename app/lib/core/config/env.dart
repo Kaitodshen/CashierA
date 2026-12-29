@@ -32,8 +32,16 @@ class AppEnv {
   final String paymentGateway;
   final String siteKey;
 
-  bool get isConfigured =>
-      Uri.tryParse(supabaseUrl)?.hasScheme == true &&
-      supabaseUrl.startsWith('http') &&
-      supabaseAnonKey.isNotEmpty;
+  bool get isConfigured {
+    final uri = Uri.tryParse(supabaseUrl);
+    if (uri == null || !uri.hasAuthority || uri.host.isEmpty) return false;
+    if (supabaseAnonKey.isEmpty) return false;
+    if (uri.scheme == 'https') return true;
+    return uri.scheme == 'http' && _isLoopbackHost(uri.host);
+  }
+
+  static bool _isLoopbackHost(String host) {
+    final lower = host.toLowerCase();
+    return lower == 'localhost' || lower == '127.0.0.1' || lower == '::1';
+  }
 }

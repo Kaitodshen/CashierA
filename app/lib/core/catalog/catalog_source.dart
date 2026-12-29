@@ -8,12 +8,13 @@ class MirrorSpec {
     this.secondaryOrderKey,
     this.storeScoped = false,
     this.isStock = false,
+    this.cursorColumn = 'updated_at',
     this.jsonKey,
   });
 
   final String table;
 
-  /// Tie-breaker after updated_at, so paging is stable.
+  /// Tie-breaker after [cursorColumn], so paging is stable.
   final String orderKey;
 
   /// Second tie-breaker for composite-key tables so paging is deterministic.
@@ -24,6 +25,9 @@ class MirrorSpec {
 
   /// stock_levels: skipped while stock-changing items wait in the outbox.
   final bool isStock;
+
+  /// Timestamp column used for incremental sync cursors.
+  final String cursorColumn;
 
   /// Kept as JSON in `mirror_records`, keyed by these columns.
   final List<String>? jsonKey;
@@ -82,8 +86,14 @@ const mirrorSpecs = [
   ),
   MirrorSpec('vouchers', orderKey: 'id', jsonKey: ['id']),
   MirrorSpec('customers', orderKey: 'id'),
-  // Phase 6: this store's kasbon.
+  // Phase 6: this store's kasbon and synced repayments.
   MirrorSpec('receivables', orderKey: 'id', storeScoped: true),
+  MirrorSpec(
+    'receivable_payments',
+    orderKey: 'id',
+    storeScoped: true,
+    cursorColumn: 'created_at',
+  ),
   // Phase 8: this store's dining tables (F&B).
   MirrorSpec(
     'dining_tables',
@@ -152,10 +162,10 @@ class SupabaseCatalogSource implements CatalogSource {
     var query = _client
         .from(spec.table)
         .select()
-        .gte('updated_at', since.toUtc().toIso8601String());
+        .gte(spec.cursorColumn, since.toUtc().toIso8601String());
     if (spec.storeScoped) query = query.eq('store_id', storeId);
     var ordered = query
-        .order('updated_at', ascending: true)
+        .order(spec.cursorColumn, ascending: true)
         .order(spec.orderKey, ascending: true);
     if (spec.secondaryOrderKey != null) {
       ordered = ordered.order(spec.secondaryOrderKey!, ascending: true);

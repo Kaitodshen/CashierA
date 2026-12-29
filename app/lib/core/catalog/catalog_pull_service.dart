@@ -122,6 +122,14 @@ class CatalogPullService {
         if (keepLocalBalances) {
           skipped = true;
         }
+        Map<String, ReceivableRow>? receivablesById;
+        if (spec.table == 'receivable_payments') {
+          final rows = await db.select(db.localReceivables).get();
+          receivablesById = {
+            for (final r in rows)
+              if (r.receivableId != null) r.receivableId!: r,
+          };
+        }
         await db.batch((b) {
           for (final json in page) {
             if (spec.isJson) {
@@ -131,7 +139,7 @@ class CatalogPullService {
                   sourceTable: spec.table,
                   pk: spec.keyOf(json),
                   data: jsonEncode(json),
-                  updatedAt: DateTime.parse(json['updated_at'] as String),
+                  updatedAt: DateTime.parse(json[spec.cursorColumn] as String),
                 ),
                 mode: InsertMode.insertOrReplace,
               );
@@ -141,6 +149,7 @@ class CatalogPullService {
                 spec.table,
                 json,
                 keepLocalBalances: keepLocalBalances,
+                receivablesById: receivablesById,
               );
             }
           }
@@ -148,7 +157,7 @@ class CatalogPullService {
       });
       if (aborted) break;
       for (final json in page) {
-        final at = DateTime.parse(json['updated_at'] as String);
+        final at = DateTime.parse(json[spec.cursorColumn] as String);
         if (newest == null || at.isAfter(newest)) newest = at;
       }
       total += page.length;
@@ -272,6 +281,7 @@ class CatalogPullService {
     String table,
     Map<String, dynamic> j, {
     bool keepLocalBalances = false,
+    Map<String, ReceivableRow>? receivablesById,
   }) {
     DateTime at() => DateTime.parse(j['updated_at'] as String);
     String s(String k) => j[k] as String;
@@ -485,6 +495,24 @@ class CatalogPullService {
                   )
                 : receivable,
           ),
+        );
+      case 'receivable_payments':
+        final receivable = receivablesById?[s('receivable_id')];
+        if (receivable == null) break;
+        b.insert(
+          db.localReceivablePayments,
+          LocalReceivablePaymentsCompanion.insert(
+            id: s('id'),
+            orderId: receivable.orderId,
+            customerId: receivable.customerId,
+            shiftId: Value(os('shift_id')),
+            amount: i('amount'),
+            methodType: s('method_type'),
+            reference: Value(os('reference')),
+            employeeName: os('employee_name') ?? '',
+            paidAt: DateTime.parse(s('paid_at')),
+          ),
+          mode: InsertMode.insertOrIgnore,
         );
       case 'stock_levels':
         b.insert(

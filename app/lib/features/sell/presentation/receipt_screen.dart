@@ -13,6 +13,7 @@ import 'package:cashiera/core/design_system/widgets/toasts.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
 import 'package:cashiera/core/pos/pos_services.dart';
 import 'package:cashiera/core/pos/receipt.dart';
+import 'package:cashiera/core/printing/receipt_jobs.dart';
 import 'package:cashiera/core/printing/receipt_printing.dart';
 import 'package:cashiera/core/providers.dart';
 import 'package:cashiera/features/printing/print_actions.dart';
@@ -25,7 +26,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import 'package:printing/printing.dart';
 
 ReceiptLabels receiptLabels(AppLocalizations l10n) => ReceiptLabels(
   cashier: l10n.receiptCashier,
@@ -52,6 +52,11 @@ ReceiptLabels receiptLabels(AppLocalizations l10n) => ReceiptLabels(
 final StreamProviderFamily<LocalOrderRow?, String> orderProvider =
     StreamProvider.autoDispose.family<LocalOrderRow?, String>(
       (ref, id) => ref.watch(orderServiceProvider).watchOne(id),
+    );
+
+final StreamProviderFamily<ReceiptJob?, String> receiptJobProvider =
+    StreamProvider.autoDispose.family<ReceiptJob?, String>(
+      (ref, id) => ref.watch(orderServiceProvider).receiptJobs.watch(id),
     );
 
 /// Refunds of one order.
@@ -179,35 +184,14 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
     }
   }
 
-  Future<void> _share(
-    LocalOrderRow order,
-    ReceiptData receipt,
-  ) => _run(() async {
-    try {
-      final bytes = await buildReceiptPdf(receipt, receiptLabels(context.l10n));
-      final shared = await Printing.sharePdf(
-        bytes: bytes,
-        filename: '${receipt.orderNumber}.pdf',
-      );
-      if (!mounted) return;
-      final ctx = ref.read(saleContextProvider);
-      if (shared && ctx != null) {
-        final sync = ref.read(syncSchedulerProvider.notifier);
-        await ReceiptPrinting(
-          printers: ref.read(printerServiceProvider),
-          orders: ref.read(orderServiceProvider),
-          audit: ref.read(auditServiceProvider),
-        ).shared(order: order, staff: ctx.staff, storeId: ctx.config.storeId);
-        sync.syncNow().ignore();
-      }
-    } on Exception catch (e) {
-      if (mounted) AppToast.error(context, context.l10n.commonError('$e'));
-    }
-  });
-
-  Future<void> _print(LocalOrderRow order) => _run(
-    () =>
-        printReceipt(context, ref, order, labels: receiptLabels(context.l10n)),
+  Future<void> _print(LocalOrderRow order, {bool share = false}) => _run(
+    () => printReceipt(
+      context,
+      ref,
+      order,
+      labels: receiptLabels(context.l10n),
+      share: share,
+    ),
   );
 
   Future<void> _void(LocalOrderRow order) async {
@@ -220,15 +204,29 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
       title: l10n.voidTitle(order.orderNumber),
       label: l10n.voidReason,
       minLength: 3,
+      maxLength: 250,
       tooShort: l10n.reasonShort,
     );
     if (reason == null || !mounted) return;
-    final printed = order.printedAt != null;
+    final printed =
+        order.printedAt != null ||
+        ref.read(receiptJobProvider(order.id)).value?.state == 'uncertain';
     StaffMember? approver;
     if (printed || !ctx.staff.can('pos.void')) {
+      final perm = printed ? 'pos.void_after_print' : 'pos.void';
+      final roster = ref.read(rosterProvider).value ?? const <StaffMember>[];
+      final requireColleague =
+          printed &&
+          roster.any(
+            (s) =>
+                s.isActive &&
+                s.employeeId != ctx.staff.employeeId &&
+                s.can(perm),
+          );
       approver = await showApprovalDialog(
         context,
-        permission: printed ? 'pos.void_after_print' : 'pos.void',
+        permission: perm,
+        excludeEmployeeId: requireColleague ? ctx.staff.employeeId : null,
         reason: printed
             ? l10n.voidApprovalPrinted(order.orderNumber)
             : l10n.voidApproval(order.orderNumber),
@@ -268,10 +266,11 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
       if (!mounted) return;
       unawaited(
         _run(
-          () => afterSale(
+          () => printReceipt(
             context,
             ref,
             order,
+            automatic: true,
             labels: receiptLabels(context.l10n),
           ),
         ),
@@ -283,6 +282,7 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final order = ref.watch(orderProvider(widget.orderId));
+    final job = ref.watch(receiptJobProvider(widget.orderId)).value;
     final refunds =
         ref.watch(orderRefundsProvider(widget.orderId)).value ?? const [];
     final config = ref.watch(posConfigProvider).value;
@@ -410,11 +410,53 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
           ),
         );
 
+        final warning = switch (job?.state) {
+          'uncertain' => l10n.printCheckPaper,
+          'failed' || 'queued' => l10n.printPending,
+          _ => null,
+        };
         final actions = GlassCard(
           level: GlassLevel.solid,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (completed && warning != null && !_busy)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    warning,
+                    key: const Key('printer-warning'),
+                    style: const TextStyle(color: AppColors.warning),
+                  ),
+                ),
+              if (completed &&
+                  const {'uncertain', 'missed', 'failed'}.contains(job?.drawer))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    l10n.drawerCheck,
+                    style: const TextStyle(color: AppColors.warning),
+                  ),
+                ),
+              if (completed && job?.state == 'uncertain' && !_busy)
+                TextButton.icon(
+                  key: const Key('receipt-found'),
+                  icon: const Icon(Icons.check_circle_outline),
+                  label: Text(l10n.receiptFound),
+                  onPressed: () => _run(() async {
+                    final sync = ref.read(syncSchedulerProvider.notifier);
+                    try {
+                      await ref
+                          .read(orderServiceProvider)
+                          .confirmReceiptFound(row.id);
+                      sync.syncNow().ignore();
+                    } on Exception catch (e) {
+                      if (context.mounted) {
+                        AppToast.error(context, posErrorText(l10n, e));
+                      }
+                    }
+                  }),
+                ),
               PrimaryButton(
                 key: const Key('receipt-new-sale'),
                 expand: true,
@@ -431,13 +473,13 @@ class _ReceiptScreenState extends ConsumerState<ReceiptScreen> {
                     key: const Key('receipt-print'),
                     onPressed: _busy || !completed ? null : () => _print(row),
                     icon: Icons.print_outlined,
-                    label: row.printedAt == null
+                    label: row.printedAt == null && job?.state != 'uncertain'
                         ? l10n.receiptPrint
                         : l10n.receiptReprint,
                   ),
                   SecondaryButton(
                     key: const Key('receipt-share'),
-                    onPressed: _busy ? null : () => _share(row, receipt),
+                    onPressed: _busy ? null : () => _print(row, share: true),
                     icon: Icons.share_outlined,
                     label: l10n.receiptShare,
                   ),

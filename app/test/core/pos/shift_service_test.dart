@@ -48,6 +48,14 @@ const config = PosConfig(
       kind: TenderKind.kasbon,
       requiresReference: false,
     ),
+    PaymentOption(
+      id: 'm-qr',
+      code: 'qris',
+      name: 'QRIS',
+      kind: TenderKind.qris,
+      requiresReference: false,
+      gateway: 'demo',
+    ),
   ],
 );
 
@@ -221,6 +229,191 @@ void main() {
   Future<int> stock() async =>
       (await db.select(db.stockLevels).getSingle()).quantityMilli;
 
+  test('mixed shift balances cash, returns and deposits separately', () async {
+    final (shift, ctx) = await openShift();
+    final first = await sell(ctx, 'o-a', 2, [cash(10000)]);
+    final split = await sell(ctx, 'o-b', 4, [
+      cash(7000),
+      const Tender(
+        id: 'p-qr',
+        methodId: 'm-qr',
+        kind: TenderKind.qris,
+        amount: Money(7000),
+        provider: 'demo',
+        providerRef: 'qr',
+      ),
+    ]);
+    final edc = await sell(ctx, 'o-c', 2, [card(7000)]);
+    expect({
+      first.orderNumber,
+      split.orderNumber,
+      edc.orderNumber,
+    }, hasLength(3));
+    Future<RefundRow> giveBack(
+      LocalOrderRow sale,
+      String type, {
+      int quantity = 1,
+      SaleContext? actor,
+    }) => refunds.refund(
+      order: sale,
+      quantities: {'line-mie': Qty(quantity * 1000)},
+      methodType: type,
+      reason: 'Damaged item',
+      restock: true,
+      approver: manager,
+      ctx: actor ?? ctx,
+    );
+    Matcher refused(String code) =>
+        throwsA(isA<PosStateException>().having((e) => e.code, 'code', code));
+    await expectLater(giveBack(edc, 'cash'), refused('refund_method_limit'));
+    await expectLater(
+      giveBack(
+        edc,
+        'card',
+        actor: const SaleContext(
+          config: config,
+          deviceCode: 'T1',
+          staff: cashier,
+        ),
+      ),
+      refused('shift_required'),
+    );
+    await expectLater(
+      giveBack(
+        split,
+        'qris',
+        actor: SaleContext(
+          config: config,
+          deviceCode: 'T1',
+          staff: manager,
+          shiftId: shift.id,
+        ),
+      ),
+      refused('independent_approval'),
+    );
+    await giveBack(split, 'qris');
+    await expectLater(
+      giveBack(split, 'qris', quantity: 2),
+      refused('refund_method_limit'),
+    );
+    expect((await refunds.info(split)).available('qris'), 3500);
+    expect(await stock(), 13000);
+    await shifts.cashMovement(
+      shift: shift,
+      staff: cashier,
+      isIn: false,
+      amount: const Money(4000),
+      reason: 'Bank deposit',
+      config: config,
+      approver: manager,
+    );
+    Future<ShiftReport> close(int count) => shifts.close(
+      shift: shift,
+      staff: cashier,
+      counted: Money(count),
+      config: config,
+      deviceCode: 'T1',
+    );
+    await expectLater(close(110001), refused('shift_note_required'));
+    final z = await close(110000);
+    expect(z.cash.cashSales, const Money(14000));
+    expect(z.cash.difference, Money.zero);
+    expect(z.sales.orders, 3);
+    expect(z.refunds.count, 1);
+    expect(z.payouts!['card']!.netBeforeFees, const Money(7000));
+    final qr = z.payouts!['qris']!;
+    expect(qr.netBeforeFees, const Money(3500));
+    final missing = qr.compare(returned: null, fees: null, deposited: null);
+    expect(missing.difference, isNull);
+    final pending = qr.compare(
+      returned: Money.zero,
+      fees: const Money(50),
+      deposited: const Money(6950),
+    );
+    expect(pending.difference, Money.zero);
+    expect(pending.remainingReturns, const Money(3500));
+    final paid = qr.compare(
+      returned: const Money(3500),
+      fees: const Money(50),
+      deposited: const Money(3449),
+    );
+    expect(paid.difference, const Money(-1));
+    expect(paid.remainingReturns, Money.zero);
+    await expectLater(giveBack(split, 'cash'), refused('shift_closed'));
+  });
+
+  test(
+    'shift close waits for the same partially paid bill to finish',
+    () async {
+      final (shift, ctx) = await openShift();
+      const attempt = Tender(
+        id: 'check-1',
+        methodId: 'm-qr',
+        kind: TenderKind.qris,
+        amount: Money(5000),
+        provider: 'demo',
+        providerRef: 'qr-check-1',
+      );
+      final cart = Cart(
+        orderId: 'reserved',
+        startedAt: now,
+        lines: [mie(2)],
+        pendingQris: attempt,
+        splitTenders: [cash(2000)],
+      );
+      final bill = calculateBill(
+        lines: [cart.lines.single.toPricing()],
+        settings: config.pricing,
+      );
+      final held = await orders.hold(cart: cart, bill: bill, ctx: ctx);
+      Future<ShiftReport> close() => shifts.close(
+        shift: shift,
+        staff: cashier,
+        config: config,
+        counted: const Money(102000),
+      );
+      final blocked = throwsA(
+        isA<PosStateException>().having((e) => e.code, 'code', 'split_pending'),
+      );
+      await expectLater(close(), blocked);
+      final confirmed = await orders.hold(
+        cart: held.copyWith(
+          clearPendingQris: true,
+          gatewayTenders: const [attempt],
+        ),
+        resolvedAttempt: attempt.id,
+        bill: bill,
+        ctx: ctx,
+      );
+      await expectLater(close(), blocked);
+      await expectLater(
+        orders.complete(
+          cart: confirmed,
+          bill: bill,
+          ctx: ctx,
+          settlement: settle(bill.grandTotal, [cash(7000)]),
+        ),
+        throwsA(
+          isA<PosStateException>().having(
+            (e) => e.code,
+            'code',
+            'gateway_unconfirmed',
+          ),
+        ),
+      );
+      await orders.complete(
+        cart: confirmed,
+        bill: bill,
+        ctx: ctx,
+        settlement: settle(bill.grandTotal, [cash(2000), attempt]),
+      );
+      final report = await close();
+      expect(report.sales.orders, 1);
+      expect(report.cash.difference, Money.zero);
+      expect(report.payouts!['qris']!.received, const Money(5000));
+    },
+  );
+
   group('cash in and out', () {
     test('a cash out cannot take more than the drawer holds', () async {
       final (shift, ctx) = await openShift(opening: 50000);
@@ -375,7 +568,7 @@ void main() {
           counted: const Money(141500),
           config: config,
           deviceCode: 'T1',
-          note: '  ',
+          note: '  Short by one coin  ',
         ),
         60,
       );
@@ -402,7 +595,7 @@ void main() {
       final close = q.last.$2;
       expect(close['client_expected_cash'], 142000);
       expect(close['counted_cash'], 141500);
-      expect(close['note'], isNull);
+      expect(close['note'], 'Short by one coin');
 
       final saved = (await shifts.find(shift.id))!;
       expect(saved.status, 'closed');
@@ -839,6 +1032,56 @@ void main() {
       );
       expect(r2.amount, 116550);
       expect((await refunds.info(exclOrder)).fullyRefunded, isTrue);
+    },
+  );
+
+  test(
+    'shift close blocks on a held bill with pending QRIS created before shift',
+    () async {
+      // Hold an order before any shift is open (shiftId == null).
+      const attempt = Tender(
+        id: 'pre-shift-qr',
+        methodId: 'm-qr',
+        kind: TenderKind.qris,
+        amount: Money(7000),
+        provider: 'demo',
+        providerRef: 'qr-pre',
+      );
+      final preCart = Cart(
+        orderId: 'pre-shift',
+        startedAt: now,
+        lines: [mie(2)],
+        pendingQris: attempt,
+      );
+      final preBill = calculateBill(
+        lines: [preCart.lines.single.toPricing()],
+        settings: config.pricing,
+      );
+      await orders.hold(
+        cart: preCart,
+        bill: preBill,
+        ctx: const SaleContext(
+          config: config,
+          deviceCode: 'T1',
+          staff: cashier,
+        ),
+      );
+      final (shift, _) = await openShift();
+      await expectLater(
+        shifts.close(
+          shift: shift,
+          staff: cashier,
+          counted: const Money(100000),
+          config: config,
+        ),
+        throwsA(
+          isA<PosStateException>().having(
+            (e) => e.code,
+            'code',
+            'split_pending',
+          ),
+        ),
+      );
     },
   );
 }

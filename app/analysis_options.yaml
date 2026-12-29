@@ -1,6 +1,11 @@
 include: package:very_good_analysis/analysis_options.yaml
 
 analyzer:
+  errors:
+    # Flutter >=3.47.0 deprecates package:flutter/material.dart in favor of
+    # package:material_ui/material_ui.dart. Keep flutter analyze --fatal-infos
+    # green until the project migrates all Material imports.
+    deprecated_member_use: ignore
   exclude:
     - "**/*.g.dart"
     - "lib/core/l10n/gen/**"

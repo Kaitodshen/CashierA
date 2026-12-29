@@ -2,14 +2,15 @@ import 'package:cashiera/core/design_system/tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Numeric keypad for 4-6 digit staff PINs. Digits are never shown, only dots.
+/// Numeric keypad for 6-digit staff PINs. Digits are never shown, only dots.
 /// Physical keyboards (and USB numpads on Windows terminals) work too.
 class PinPad extends StatefulWidget {
   const new({
     required this.onSubmitted,
-    this.minLength = 4,
+    this.minLength = 6,
     this.maxLength = 6,
     this.enabled = true,
+    this.allowKeyboard = true,
     super.key,
   });
 
@@ -17,6 +18,7 @@ class PinPad extends StatefulWidget {
   final int minLength;
   final int maxLength;
   final bool enabled;
+  final bool allowKeyboard;
 
   @override
   State<PinPad> createState() => _PinPadState();
@@ -51,6 +53,7 @@ class _PinPadState extends State<PinPad> {
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (!widget.allowKeyboard) return KeyEventResult.handled;
     final char = event.character;
     if (char != null && RegExp(r'^\d$').hasMatch(char)) {
       _add(char);

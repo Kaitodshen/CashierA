@@ -37,7 +37,11 @@ void main() {
 
   Future<PinResult> verify(String pin, {DateTime? at}) => withClock(
     Clock.fixed(at ?? t0),
-    () => PinVerifier(db, check: fakeCheck).verify('eko', pin),
+    () => PinVerifier(
+      db,
+      check: fakeCheck,
+      enforceMonotonicLock: false,
+    ).verify('eko', pin),
   );
 
   test('expired offline staff must refresh before entering PIN', () async {
@@ -99,6 +103,34 @@ void main() {
     }
     final later = t0.add(const Duration(minutes: 5, seconds: 1));
     expect(await verify('482913', at: later), isA<PinOk>());
+  });
+
+  test('monotonic lockout resists OS wall-clock jump forward', () async {
+    var mono = Duration.zero;
+    Future<PinResult> run(String pin, DateTime wall) => withClock(
+      Clock.fixed(wall),
+      () => PinVerifier(
+        db,
+        check: fakeCheck,
+        monotonicNow: () => mono,
+      ).verify('eko', pin),
+    );
+    for (var i = 0; i < 5; i++) {
+      await run('000000', t0);
+    }
+    // Jumping the wall clock ahead by 10 minutes while only 1 monotonic minute
+    // elapsed must keep the employee locked.
+    mono = const Duration(minutes: 1);
+    expect(
+      await run('482913', t0.add(const Duration(minutes: 10))),
+      isA<PinLocked>(),
+    );
+    // Once 5 monotonic minutes pass, the right PIN unlocks.
+    mono = const Duration(minutes: 5, seconds: 1);
+    expect(
+      await run('482913', t0.add(const Duration(minutes: 10))),
+      isA<PinOk>(),
+    );
   });
 
   test('success_resets_attempts', () async {

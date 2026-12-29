@@ -2,18 +2,21 @@ name: CashierA iPad (unsigned)
 on: workflow_dispatch
 permissions:
   contents: read
+concurrency:
+  group: ipad-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   ipad:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 40
     defaults:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822394602f02f9702ca52e9ed0b9b3ea8bf7 # v2.24.0
         with:
           flutter-version: 3.47.8
           channel: stable
@@ -30,17 +33,37 @@ jobs:
           set -eu
           python3 - <<'PY'
           import os, json, base64, re
+          from urllib.parse import urlsplit
+          url = os.environ['SUPABASE_URL']
           key = os.environ['SUPABASE_ANON_KEY']
-          if os.environ['PAYMENT_GATEWAY'] not in ('','midtrans'):
+          gateway = os.environ['PAYMENT_GATEWAY']
+          site_key = os.environ['TURNSTILE_SITE_KEY']
+          base_url = os.environ['TURNSTILE_BASE_URL']
+          if gateway not in ('', 'midtrans'):
               raise SystemExit('Use midtrans or leave PAYMENT_GATEWAY unset')
-          if not re.fullmatch(r'https://[a-z0-9-]+\.supabase\.co/?', os.environ['SUPABASE_URL']):
+          m = re.fullmatch(r'https://([a-z0-9-]+)\.supabase\.co/?', url)
+          if not m:
               raise SystemExit('Set SUPABASE_URL in Actions variables')
-          if not re.fullmatch('sb_publishable_[A-Za-z0-9_-]{16,}',key):
-              parts = key.split('.')
-              if len(parts)!=3 or json.loads(base64.urlsafe_b64decode(parts[1]+'==='))['role']!='anon':
+          project_ref = m.group(1)
+          if not re.fullmatch(r'sb_publishable_[A-Za-z0-9_-]{16,}', key):
+              if len(key) > 2048 or not re.fullmatch(r'[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+', key):
                   raise SystemExit('Use only a publishable key or legacy anon key')
-          if os.environ['TURNSTILE_SITE_KEY'] and not os.environ['TURNSTILE_BASE_URL'].startswith('https://'):
-              raise SystemExit('Set the Turnstile widget domain in TURNSTILE_BASE_URL')
+              parts = key.split('.')
+              try:
+                  pad = '=' * (-len(parts[1]) % 4)
+                  payload = json.loads(base64.urlsafe_b64decode(parts[1] + pad).decode('utf-8'))
+              except Exception:
+                  raise SystemExit('Use only a publishable key or legacy anon key')
+              if not isinstance(payload, dict) or payload.get('role') != 'anon' or payload.get('ref') != project_ref:
+                  raise SystemExit('Use only a matching project publishable key or legacy anon key')
+          if not re.fullmatch(r'[A-Za-z0-9_-]{0,128}', site_key):
+              raise SystemExit('Invalid TURNSTILE_SITE_KEY format')
+          if site_key or base_url:
+              if any(c.isspace() or ord(c) < 32 for c in base_url):
+                  raise SystemExit('Invalid TURNSTILE_BASE_URL')
+              parsed = urlsplit(base_url)
+              if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+                  raise SystemExit('Set a valid HTTPS origin in TURNSTILE_BASE_URL')
           PY
           flutter build ios --release --no-codesign --no-pub \
             --dart-define="SUPABASE_URL=${SUPABASE_URL%/}" \
@@ -54,9 +77,12 @@ jobs:
           mv Runner.app Payload/
           ditto -c -k --keepParent Payload CashierA-unsigned.ipa
           unzip -tq CashierA-unsigned.ipa
-      - uses: actions/upload-artifact@v4
+          shasum -a 256 CashierA-unsigned.ipa > CashierA-unsigned.ipa.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: CashierA-iPad
-          path: app/build/ios/iphoneos/CashierA-unsigned.ipa
+          path: |
+            app/build/ios/iphoneos/CashierA-unsigned.ipa
+            app/build/ios/iphoneos/CashierA-unsigned.ipa.sha256
           if-no-files-found: error
           retention-days: 5

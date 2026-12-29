@@ -24,6 +24,7 @@ enum ChargeState {
 class QrisRequest {
   const new({
     required this.chargeId,
+    required this.orderVersion,
     required this.storeId,
     required this.paymentMethodId,
     required this.orderId,
@@ -32,6 +33,7 @@ class QrisRequest {
   });
 
   final String chargeId;
+  final int orderVersion;
   final String storeId;
   final String paymentMethodId;
   final String orderId;
@@ -43,6 +45,7 @@ class QrisRequest {
     'store_id': storeId,
     'payment_method_id': paymentMethodId,
     'order_id': orderId,
+    'order_version': orderVersion,
     'order_number': orderNumber,
     'amount': amount.rupiah,
   };
@@ -62,7 +65,7 @@ class QrisCharge {
   factory fromJson(Map<String, dynamic> j) => QrisCharge(
     id: j['id'] as String,
     state: ChargeState.fromCode(j['status'] as String?),
-    amount: Money((j['amount'] as num? ?? 0).toInt()),
+    amount: Money(j['amount'] as int),
     qrString: j['qr_string'] as String?,
     expiresAt: j['expires_at'] == null
         ? null
@@ -108,6 +111,9 @@ abstract interface class PaymentGateway {
 
   /// The charge's state as it changes, starting with the current one.
   Stream<QrisCharge> watch(String chargeId);
+
+  /// Ask the backend to refresh this charge directly with the provider.
+  Future<QrisCharge> refresh(String chargeId);
 
   /// Cancels a pending charge. The result can be `paid` when the customer
   /// paid just before: use it as paid.
@@ -166,6 +172,10 @@ class MockGateway implements PaymentGateway {
     }
     return charge;
   }
+
+  @override
+  Future<QrisCharge> refresh(String chargeId) async =>
+      _charges[chargeId] ?? (throw const GatewayException('charge_not_found'));
 
   void markPaid(String id) {
     _timers.remove(id)?.cancel();
@@ -293,6 +303,10 @@ class SupabaseGateway implements PaymentGateway {
       _invoke('qris-create', request.toJson());
 
   @override
+  Future<QrisCharge> refresh(String chargeId) =>
+      _invoke('qris-status', {'id': chargeId});
+
+  @override
   Future<QrisCharge> cancel(String chargeId) =>
       _invoke('qris-cancel', {'id': chargeId});
 
@@ -300,6 +314,8 @@ class SupabaseGateway implements PaymentGateway {
   Stream<QrisCharge> watch(String chargeId) {
     late final StreamController<QrisCharge> out;
     Timer? timer;
+    Timer? fallback;
+    var delaySeconds = 10;
     RealtimeChannel? channel;
     ChargeState? last;
     var cancelled = false;
@@ -307,6 +323,7 @@ class SupabaseGateway implements PaymentGateway {
     var recheck = false;
 
     Future<void> teardown() async {
+      fallback?.cancel();
       timer?.cancel();
       timer = null;
       final ch = channel;
@@ -332,6 +349,7 @@ class SupabaseGateway implements PaymentGateway {
           try {
             final c = await _status(chargeId);
             if (cancelled || (last?.isFinal ?? false)) break;
+            if (c.id != chargeId) continue;
             if (c.state != last) {
               last = c.state;
               if (!out.isClosed) out.add(c);
@@ -349,8 +367,26 @@ class SupabaseGateway implements PaymentGateway {
       }
     }
 
+    // Database notifications are cheap. Recheck Midtrans separately with
+    // backoff so a missed webhook cannot leave a customer waiting forever.
+    void scheduleRefresh() {
+      fallback = Timer(Duration(seconds: delaySeconds), () async {
+        if (cancelled || (last?.isFinal ?? false)) return;
+        try {
+          await refresh(chargeId);
+          await check();
+        } on Object catch (_) {
+          // Keep watching the original payment through a connection loss.
+        }
+        if (cancelled || (last?.isFinal ?? false)) return;
+        delaySeconds = delaySeconds < 40 ? delaySeconds * 2 : 60;
+        scheduleRefresh();
+      });
+    }
+
     out = StreamController<QrisCharge>(
       onListen: () {
+        scheduleRefresh();
         final channelName = 'charge:$chargeId:${++_subSeq}';
         unawaited(check());
         timer = Timer.periodic(pollEvery, (_) => unawaited(check()));

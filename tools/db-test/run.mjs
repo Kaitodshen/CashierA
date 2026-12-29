@@ -141,6 +141,12 @@ for (const file of tests) {
   }
 }
 
+if (!failedFiles.length && args.includes('--gateway')) {
+  const { verifyGateway } = await import('./gateway.mjs');
+  await verifyGateway(db);
+  console.log('✓ QRIS Edge handlers and database integration (simulated provider)');
+}
+
 const seconds = ((Date.now() - started) / 1000).toFixed(1);
 if (failedFiles.length) {
   console.log(`\nFAILED: ${failedFiles.length} of ${tests.length} test files (${totalRun} assertions ran) in ${seconds}s`);

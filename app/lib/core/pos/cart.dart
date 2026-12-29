@@ -243,6 +243,8 @@ class Cart {
     this.tableName,
     this.guestCount,
     this.kitchenSent = const {},
+    this.pendingQris,
+    this.splitTenders = const [],
     this.gatewayTenders = const [],
   });
 
@@ -276,6 +278,13 @@ class Cart {
           in ((j['kitchen_sent'] as Map?) ?? const {}).entries)
         key as String: (value as num).toInt(),
     },
+    pendingQris: j['pending_qris'] == null
+        ? null
+        : tenderFromJson((j['pending_qris'] as Map).cast<String, dynamic>()),
+    splitTenders: [
+      for (final t in j['split_tenders'] as List? ?? const [])
+        tenderFromJson((t as Map).cast<String, dynamic>()),
+    ],
     gatewayTenders: [
       for (final t in j['gateway_tenders'] as List? ?? const [])
         tenderFromJson((t as Map).cast<String, dynamic>()),
@@ -316,6 +325,13 @@ class Cart {
   /// bill until it is finished: the customer's money has arrived.
   final List<Tender> gatewayTenders;
 
+  /// Reserved QRIS attempt. Excluded from paid totals until verified.
+  final Tender? pendingQris;
+
+  /// Earlier parts of a split saved with the QR attempt. These are never
+  /// displayed as provider-verified electronic payments.
+  final List<Tender> splitTenders;
+
   bool get isEmpty => lines.isEmpty;
 
   /// Lines that go to a kitchen or bar station.
@@ -348,7 +364,10 @@ class Cart {
     int? guestCount,
     bool clearTable = false,
     Map<String, int>? kitchenSent,
+    Tender? pendingQris,
+    bool clearPendingQris = false,
     List<Tender>? gatewayTenders,
+    List<Tender>? splitTenders,
   }) => Cart(
     orderId: orderId,
     startedAt: startedAt,
@@ -366,7 +385,9 @@ class Cart {
     tableName: clearTable ? null : tableName ?? this.tableName,
     guestCount: clearTable ? null : guestCount ?? this.guestCount,
     kitchenSent: kitchenSent ?? this.kitchenSent,
+    pendingQris: clearPendingQris ? null : pendingQris ?? this.pendingQris,
     gatewayTenders: gatewayTenders ?? this.gatewayTenders,
+    splitTenders: splitTenders ?? this.splitTenders,
   );
 
   Map<String, dynamic> toJson() => {
@@ -386,6 +407,9 @@ class Cart {
     'table_name': tableName,
     'guest_count': guestCount,
     'kitchen_sent': kitchenSent,
+    if (pendingQris != null) 'pending_qris': tenderToJson(pendingQris!),
+    if (splitTenders.isNotEmpty)
+      'split_tenders': [for (final t in splitTenders) tenderToJson(t)],
     'gateway_tenders': [for (final t in gatewayTenders) tenderToJson(t)],
   };
 }

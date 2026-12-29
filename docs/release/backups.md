@@ -18,11 +18,11 @@ The backup host needs the following tools and credentials.
 - The **session pooler** connection string, from **Project Settings → Database → Connection string → Session pooler**, port 5432.
 
 ```bash
-export SUPABASE_DB_URL='postgresql://postgres.<ref>:<db password>@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres'
+export SUPABASE_DB_URL='postgresql://postgres.<ref>:<db password>@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=verify-full'
 BACKUP_DIR=/srv/cashiera-backups KEEP_DAYS=30 tools/backup/backup.sh
 ```
 
-Keep the connection string in a file only the backup user can read, such as `/etc/cashiera-backup.env` with mode 600, never in the crontab line. This example runs at 02:00 WIB on a host configured for Jakarta time.
+`backup.sh` enforces TLS on remote hosts (defaulting `PGSSLMODE=verify-full` and rejecting `disable`, `allow`, or `prefer`), rejects `password=` query parameters or `key=value` connection strings, and enforces `chmod 700` on `BACKUP_DIR`. Keep the connection string in a file only the backup user can read, such as `/etc/cashiera-backup.env` with mode 600, never in the crontab line. This example runs at 02:00 WIB on a host configured for Jakarta time.
 
 ```cron
 0 2 * * * . /etc/cashiera-backup.env && cd /opt/cashiera && tools/backup/backup.sh >> /var/log/cashiera-backup.log 2>&1

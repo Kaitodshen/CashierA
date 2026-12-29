@@ -358,6 +358,61 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test('combined line and bill manual discounts count toward approval', () {
+      final bill = calculateBill(
+        lines: [line('a', 100000, manual: const DiscountSpec.percent(1500))],
+        settings: inclusive,
+        billDiscount: const DiscountSpec.percent(1500),
+      );
+      // 15.000 line + 12.750 bill = 27.750 / 100.000 = 2775 bps (> 2000).
+      expect(bill.maxManualBps, 2775);
+      expect(bill.needsApproval(2000), isTrue);
+      expectServerIdentities(bill, inclusive);
+    });
+
+    test('DiscountSpec and Voucher reject out-of-range JSON values', () {
+      expect(
+        () => DiscountSpec.fromJson({'type': 'percent', 'bps': -1}),
+        throwsFormatException,
+      );
+      expect(
+        () => DiscountSpec.fromJson({'type': 'percent', 'bps': 10001}),
+        throwsFormatException,
+      );
+      expect(
+        () => DiscountSpec.fromJson({'type': 'fixed', 'amount': -500}),
+        throwsFormatException,
+      );
+      expect(
+        () => Voucher.fromJson({
+          'id': 'vc-neg',
+          'code': 'NEG',
+          'discount_type': 'fixed',
+          'discount_value': -100,
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => Voucher.fromJson({
+          'id': 'vc-over',
+          'code': 'OVER',
+          'discount_type': 'percent',
+          'discount_value': 15000,
+        }),
+        throwsFormatException,
+      );
+    });
+
+    test('negative modifier delta clamps unitGross to zero', () {
+      final bill = calculateBill(
+        lines: [line('a', 5000, modifiers: -8000, qty: '2')],
+        settings: inclusive,
+      );
+      expect(bill.gross, Money.zero);
+      expect(bill.grandTotal, Money.zero);
+      expectServerIdentities(bill, inclusive);
+    });
   });
 
   group('rounding', () {

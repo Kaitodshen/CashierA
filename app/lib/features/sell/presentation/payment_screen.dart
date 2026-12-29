@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:cashiera/app/app_mode.dart';
 import 'package:cashiera/core/design_system/tokens.dart';
 import 'package:cashiera/core/design_system/widgets/buttons.dart';
@@ -8,6 +6,7 @@ import 'package:cashiera/core/design_system/widgets/flow.dart';
 import 'package:cashiera/core/design_system/widgets/glass.dart';
 import 'package:cashiera/core/design_system/widgets/toasts.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
+import 'package:cashiera/core/payments/payment_gateway.dart';
 import 'package:cashiera/core/pos/money_input.dart';
 import 'package:cashiera/core/pos/pos_config.dart';
 import 'package:cashiera/core/pos/pos_services.dart';
@@ -139,7 +138,8 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
     final l10n = context.l10n;
     final gateway = ref.read(paymentGatewayProvider);
     if (gateway == null) return;
-    if (amount <= 0 || amount > remaining) {
+    final isRecovery = ref.read(cartControllerProvider).pendingQris != null;
+    if (amount <= 0 || (!isRecovery && amount > remaining)) {
       AppToast.error(context, l10n.payInvalidAmount);
       return;
     }
@@ -150,16 +150,92 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
       final ctx = ref.read(saleContextProvider);
       if (ctx == null) return;
       final cart = ref.read(cartControllerProvider);
+      final bill = ref.read(currentBillProvider(discountLabels(l10n)));
+      if (bill == null || ctx.shiftId == null) return;
+      final service = ref.read(orderServiceProvider);
+      final controller = ref.read(cartControllerProvider.notifier);
+      final sync = ref.read(syncSchedulerProvider.notifier);
+      final priorSplitTenders = List<Tender>.of(cart.splitTenders);
+      final addedSplitTenders = List<Tender>.of(_tenders);
+      var saved = cart;
       final paid = await showQrisDialog(
         context,
         gateway: gateway,
-        storeId: ctx.config.storeId,
-        paymentMethodId: method.id,
-        orderId: cart.orderId,
-        orderNumber: cart.orderNumber,
         amount: Money(amount),
+        attemptId: cart.pendingQris?.id,
+        prepare: (id) async {
+          if (saved.pendingQris?.id != id) {
+            // This write must commit before the first provider request. A new
+            // ID is allowed only after the dialog confirms a terminal result.
+            final attempt = Tender(
+              id: id,
+              methodId: method.id,
+              kind: method.kind,
+              amount: Money(amount),
+              provider: method.gateway,
+            );
+            saved = await service.hold(
+              cart: saved.copyWith(
+                pendingQris: attempt,
+                splitTenders: [...priorSplitTenders, ...addedSplitTenders],
+              ),
+              bill: bill,
+              ctx: ctx,
+              resolvedAttempt: saved.pendingQris?.id,
+            );
+            if (mounted) {
+              _tenders.clear();
+              controller.saved(saved);
+            }
+          }
+          await sync.syncNow();
+          if (!mounted ||
+              ref.read(cartControllerProvider).orderId != saved.orderId) {
+            throw const GatewayException('bill_not_ready');
+          }
+          return QrisRequest(
+            chargeId: id,
+            storeId: ctx.config.storeId,
+            paymentMethodId: method.id,
+            orderId: saved.orderId,
+            orderNumber: saved.orderNumber,
+            orderVersion: saved.version,
+            amount: Money(amount),
+          );
+        },
       );
-      if (paid == null || !mounted) return;
+      if (!mounted ||
+          ref.read(cartControllerProvider).orderId != saved.orderId) {
+        return;
+      }
+      if (paid == null) {
+        if (saved.pendingQris != null) {
+          controller.clear();
+          AppToast.error(context, l10n.qrisLeft);
+          context.go(AppRoutes.sell);
+        }
+        return;
+      }
+      if (paid.state != ChargeState.paid) {
+        final releaseAll = saved.gatewayTenders.isEmpty;
+        final nextSplits = releaseAll ? const <Tender>[] : priorSplitTenders;
+        final toRestore = releaseAll ? saved.splitTenders : addedSplitTenders;
+        final released = await service.hold(
+          cart: saved.copyWith(
+            clearPendingQris: true,
+            splitTenders: nextSplits,
+          ),
+          bill: bill,
+          ctx: ctx,
+          resolvedAttempt: paid.id,
+        );
+        if (mounted) {
+          if (toRestore.isNotEmpty) _tenders.addAll(toRestore);
+          controller.saved(released);
+        }
+        sync.syncNow().ignore();
+        return;
+      }
       ref
           .read(cartControllerProvider.notifier)
           .addGatewayTender(
@@ -178,7 +254,9 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
         _method = null;
       });
       AppToast.success(context, l10n.qrisPaid(paid.amount.format()));
-      await _savePaidBill();
+      await _savePaidBill(paid.id);
+    } on Exception catch (e) {
+      if (mounted) AppToast.error(context, posErrorText(l10n, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -186,7 +264,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
 
   /// Holds the bill as soon as its QRIS money arrived: if the app closes now,
   /// the payment is still on the bill in the Held list.
-  Future<void> _savePaidBill() async {
+  Future<void> _savePaidBill(String id) async {
     final l10n = context.l10n;
     final ctx = ref.read(saleContextProvider);
     final bill = ref.read(currentBillProvider(discountLabels(l10n)));
@@ -197,7 +275,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
     try {
       final held = await ref
           .read(orderServiceProvider)
-          .hold(cart: cart, bill: bill, ctx: ctx);
+          .hold(cart: cart, bill: bill, ctx: ctx, resolvedAttempt: id);
       cartController.saved(held);
       sync.syncNow().ignore();
     } on Exception catch (e) {
@@ -222,6 +300,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
       if (ctx == null || bill == null || cart.isEmpty) return;
       final settlement = settle(bill.grandTotal, [
         ...cart.gatewayTenders,
+        ...cart.splitTenders,
         ..._tenders,
       ]);
       if (!settlement.isComplete) return;
@@ -271,7 +350,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
       );
     }
 
-    final tenders = [...cart.gatewayTenders, ..._tenders];
+    final tenders = [...cart.gatewayTenders, ...cart.splitTenders, ..._tenders];
     final settlement = settle(bill.grandTotal, tenders);
     final remaining = settlement.problem == null
         ? settlement.remaining.rupiah
@@ -286,6 +365,65 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
         )
         .where((o) => o.gateway == null || hasGateway)
         .toList();
+    final reserved = cart.pendingQris;
+    if (reserved != null) {
+      // The modal already displays the payment details while it is open.
+      if (_busy) return const Scaffold(body: SizedBox.shrink());
+      final option =
+          options
+              .where(
+                (o) =>
+                    o.id == reserved.methodId && o.gateway == reserved.provider,
+              )
+              .firstOrNull ??
+          (hasGateway && reserved.provider != null
+              ? PaymentOption(
+                  id: reserved.methodId,
+                  code: reserved.kind.code,
+                  name: reserved.kind.code,
+                  kind: reserved.kind,
+                  requiresReference: false,
+                  gateway: reserved.provider,
+                )
+              : null);
+      return Scaffold(
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  l10n.qrisTitle(reserved.amount.format()),
+                  style: theme.textTheme.headlineMedium,
+                ),
+                Text(cart.orderNumber ?? ''),
+                const SizedBox(height: AppSpacing.md),
+                Text(l10n.qrisUnconfirmed, textAlign: TextAlign.center),
+                const SizedBox(height: AppSpacing.md),
+                FilledButton(
+                  key: const Key('qris-recover'),
+                  onPressed: _busy || option == null
+                      ? null
+                      : () =>
+                            _gateway(option, reserved.amount.rupiah, remaining),
+                  child: Text(l10n.qrisCheckStatus),
+                ),
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () {
+                          ref.read(cartControllerProvider.notifier).clear();
+                          context.go(AppRoutes.sell);
+                        },
+                  child: Text(l10n.qrisLeave),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final method = _method;
     _applyInitial(options, remaining);
 
@@ -324,6 +462,11 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                     const Padding(
                       padding: EdgeInsets.all(AppSpacing.sm),
                       child: Icon(Icons.verified, color: AppColors.success),
+                    )
+                  else if (cart.splitTenders.contains(t))
+                    const Padding(
+                      padding: EdgeInsets.all(AppSpacing.sm),
+                      child: Icon(Icons.lock_outline),
                     )
                   else
                     IconButton(
@@ -428,14 +571,8 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
                     : l10n.payAmount,
                 prefixText: 'Rp ',
               ),
-              onSubmitted: (v) {
-                final amount = parseRupiah(v) ?? 0;
-                if (method.gateway != null) {
-                  unawaited(_gateway(method, amount, remaining));
-                } else {
-                  _addTender(method, amount);
-                }
-              },
+              // A keyboard scanner also sends Enter. Starting a payment
+              // requires an explicit action on the payment button.
             ),
             if (method.gateway == null &&
                 method.kind != TenderKind.cash &&
@@ -485,7 +622,10 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
             children: [
               FlowHeader(
                 title: l10n.payTitle(cart.orderNumber ?? l10n.sellNewBill),
-                onBack: () => context.go(AppRoutes.sell),
+                onBack:
+                    cart.gatewayTenders.isNotEmpty || cart.pendingQris != null
+                    ? null
+                    : () => context.go(AppRoutes.sell),
                 backKey: const Key('pay-back'),
               ),
               const SizedBox(height: AppSpacing.lg),

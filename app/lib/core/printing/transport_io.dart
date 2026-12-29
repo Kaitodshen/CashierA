@@ -13,9 +13,38 @@ PrinterTransport createTransport() => DevicePrinterTransport();
 /// `flutter_thermal_printer` (USB on Android, Windows and macOS; on Windows
 /// a USB printer is addressed by its printer name).
 class DevicePrinterTransport implements PrinterTransport {
-  new({this.connectTimeout = const Duration(seconds: 5)});
+  new({
+    this.connectTimeout = const Duration(seconds: 5),
+    this.allowLoopbackForTest = false,
+  });
+
+  /// Hard limit for one print job to match `EscPosEncoder.maxReceiptBytes`.
+  static const int maxPayloadBytes = 64 * 1024;
 
   final Duration connectTimeout;
+  final bool allowLoopbackForTest;
+
+  /// Only private LAN addresses (RFC1918 IPv4 and IPv6 ULA `fc00::/7`) are
+  /// reachable for network thermal printers; loopback is rejected in
+  /// production to prevent local-service SSRF.
+  static bool isAllowedPrinterAddress(
+    InternetAddress ip, {
+    bool allowLoopback = false,
+  }) {
+    if (ip.isLoopback) return allowLoopback;
+    if (ip.isLinkLocal || ip.isMulticast) return false;
+    final bytes = ip.rawAddress;
+    if (ip.type == InternetAddressType.IPv4 && bytes.length == 4) {
+      if (bytes[0] == 10) return true;
+      if (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) return true;
+      if (bytes[0] == 192 && bytes[1] == 168) return true;
+      return false;
+    }
+    if (ip.type == InternetAddressType.IPv6 && bytes.length == 16) {
+      return (bytes[0] & 0xFE) == 0xFC;
+    }
+    return false;
+  }
 
   bool get _pluginPlatform =>
       Platform.isAndroid ||
@@ -28,6 +57,9 @@ class DevicePrinterTransport implements PrinterTransport {
 
   @override
   Future<void> send(PrinterSetting printer, Uint8List bytes) async {
+    if (bytes.length > maxPayloadBytes) {
+      throw const PrinterException('send_failed', 'payload_too_large');
+    }
     switch (printer.connection) {
       case PrinterConnection.network:
         await _sendTcp(printer.address, bytes);
@@ -41,12 +73,49 @@ class DevicePrinterTransport implements PrinterTransport {
   }
 
   Future<void> _sendTcp(String address, Uint8List bytes) async {
-    final target = PrinterSetting.parseNetworkAddress(address);
+    final target = PrinterSetting.parseNetworkAddress(
+      address,
+      allowAnyPort: allowLoopbackForTest,
+    );
     if (target == null) throw PrinterException('invalid_address', address);
     final (host, port) = target;
+    final deadline = DateTime.now().add(connectTimeout * 2);
+
+    Duration remaining() {
+      final left = deadline.difference(DateTime.now());
+      if (left <= Duration.zero) throw TimeoutException('timeout');
+      return left;
+    }
+
+    final List<InternetAddress> resolved;
+    final literal = InternetAddress.tryParse(host);
+    if (literal != null) {
+      resolved = [literal];
+    } else {
+      try {
+        resolved = await InternetAddress.lookup(host).timeout(connectTimeout);
+      } on SocketException catch (e) {
+        throw PrinterException('connect_failed', e.message);
+      } on TimeoutException {
+        throw const PrinterException('connect_failed', 'timeout');
+      }
+    }
+    final allowed = [
+      for (final ip in resolved)
+        if (isAllowedPrinterAddress(ip, allowLoopback: allowLoopbackForTest))
+          ip,
+    ];
+    if (allowed.isEmpty) {
+      throw PrinterException('invalid_address', address);
+    }
+
     Socket socket;
     try {
-      socket = await Socket.connect(host, port, timeout: connectTimeout);
+      socket = await Socket.connect(
+        allowed.first,
+        port,
+        timeout: connectTimeout,
+      );
     } on SocketException catch (e) {
       throw PrinterException('connect_failed', e.message);
     } on TimeoutException {
@@ -54,18 +123,12 @@ class DevicePrinterTransport implements PrinterTransport {
     }
     try {
       socket.add(bytes);
-      await socket.flush().timeout(connectTimeout);
+      await socket.flush().timeout(remaining());
+      await socket.close().timeout(remaining());
     } on Object catch (e) {
       throw PrinterException('send_failed', '$e');
     } finally {
-      try {
-        await socket.close().timeout(connectTimeout, onTimeout: () => socket);
-      } on Object catch (_) {
-        // Ignore close errors so any PrinterException is not masked and
-        // socket.destroy() always executes.
-      } finally {
-        socket.destroy();
-      }
+      socket.destroy();
     }
   }
 

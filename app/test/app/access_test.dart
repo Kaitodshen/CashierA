@@ -64,5 +64,24 @@ void main() {
     expect(canOpenAdmin(manager, AppRoutes.adminStaff), isTrue);
     expect(canOpenAdmin(manager, AppRoutes.adminStores), isTrue);
     expect(canOpenAdmin(manager, AppRoutes.adminSettings), isFalse);
+    expect(canOpenAdmin(manager, AppRoutes.adminLoyalty), isFalse);
+
+    const loyaltyManager = Principal(
+      kind: 'employee',
+      employeeId: '3',
+      roleCode: 'manager',
+      permissions: {'loyalty.adjust'},
+      storeIds: ['1'],
+    );
+    expect(canOpenAdmin(loyaltyManager, AppRoutes.adminLoyalty), isTrue);
+
+    const noTerminalRole = StaffMember(
+      employeeId: 'u',
+      fullName: 'No Access',
+      roleCode: 'auditor',
+      permissions: {'audit.view'},
+      pinHash: null,
+    );
+    expect(terminalLanding(noTerminalRole), AppRoutes.lock);
   });
 }

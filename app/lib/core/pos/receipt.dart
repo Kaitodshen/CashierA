@@ -316,7 +316,11 @@ String pdfSafe(String s) =>
 
 /// A receipt on roll paper (58 or 80 mm), in a monospace font like a
 /// thermal printer.
-Future<Uint8List> buildReceiptPdf(ReceiptData r, ReceiptLabels l) {
+Future<Uint8List> buildReceiptPdf(
+  ReceiptData r,
+  ReceiptLabels l, {
+  bool copy = false,
+}) {
   final format = r.paperMm >= 80 ? PdfPageFormat.roll80 : PdfPageFormat.roll57;
   final base = pw.Font.courier();
   final bold = pw.Font.courierBold();
@@ -355,6 +359,12 @@ Future<Uint8List> buildReceiptPdf(ReceiptData r, ReceiptLabels l) {
                 pdfSafe(line),
                 textAlign: pw.TextAlign.center,
                 style: i == 0 ? strong : small,
+              ),
+            if (copy)
+              pw.Text(
+                pdfSafe(l.copy),
+                textAlign: pw.TextAlign.center,
+                style: strong,
               ),
             if (r.status != 'completed') ...[
               pw.SizedBox(height: 4),

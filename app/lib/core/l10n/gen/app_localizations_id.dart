@@ -1608,7 +1608,28 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get drawerOpened => 'Laci dibuka.';
+  String get drawerOpened => 'Perintah buka laci dikirim.';
+
+  @override
+  String get drawerCheck =>
+      'Periksa laci. Jika tetap tertutup, minta persetujuan untuk membukanya secara terpisah.';
+
+  @override
+  String get printBusy => 'Struk sedang dikirim.';
+
+  @override
+  String get printPending =>
+      'Penjualan tersimpan. Periksa printer dan coba cetak struk saja.';
+
+  @override
+  String get printCheckPaper =>
+      'Hasil belum pasti. Periksa kertas atau berkas yang dibagikan sebelum membuat salinan. Jangan tagih lagi.';
+
+  @override
+  String get printCheckedCopy => 'Sudah diperiksa, buat salinan';
+
+  @override
+  String get receiptFound => 'Struk ditemukan, tanpa salinan';
 
   @override
   String get drawerNotSet =>
@@ -1887,7 +1908,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get refundRestockHint => 'Matikan untuk barang rusak yang dibuang.';
 
   @override
-  String get refundMethod => 'Dikembalikan lewat';
+  String get refundMethod => 'Metode awal dan sisa yang bisa dikembalikan';
 
   @override
   String get refundViaCash => 'Tunai';
@@ -1968,6 +1989,11 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String refundSlipMethod(String method) {
     return 'Dikembalikan: $method';
+  }
+
+  @override
+  String refundSlipPending(String method) {
+    return 'Menunggu refund penyedia ($method)';
   }
 
   @override
@@ -3763,11 +3789,30 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get qrisLeave => 'Tetap keluar';
+  String get qrisCheckStatus => 'Periksa status QRIS';
+
+  @override
+  String get refundMethodLimit =>
+      'Nominal melebihi sisa pembayaran lewat metode ini. Kurangi retur atau pilih metode pembayaran awal lainnya.';
+
+  @override
+  String get refundExternalDue =>
+      'Retur hanya dicatat di kasir. Kembalikan dana melalui penyedia pembayaran awal dan periksa hasilnya.';
+
+  @override
+  String get independentApproval =>
+      'Retur harus disetujui oleh petugas lain yang berwenang.';
+
+  @override
+  String get shiftUnfinishedSplit =>
+      'Selesaikan pembayaran di menu Tersimpan sebelum menutup shift. Jangan menagih pembayaran yang sama dua kali.';
+
+  @override
+  String get qrisLeave => 'Simpan tagihan';
 
   @override
   String get qrisLeft =>
-      'QR belum dibatalkan. Pastikan pelanggan tidak membayarnya. Kalau terbayar, muncul di back office sebagai dibayar tanpa penjualan.';
+      'QRIS belum dibatalkan. Buka kembali tagihan di menu Tersimpan sebelum menerima pembayaran lain.';
 
   @override
   String qrisNotSaved(String reason) {
@@ -3776,7 +3821,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String gatewayReturnDue(String amount) {
-    return 'Kembalikan $amount';
+    return 'Periksa retur $amount';
   }
 
   @override
@@ -3786,7 +3831,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get gatewayReturnHint =>
-      'Penjualan ini di-void atau di-refund lewat QRIS. Aplikasi tidak mengirim uang kembali: periksa satu per satu di dashboard Midtrans. Daftar ini tetap menampilkannya setelah uang dikembalikan.';
+      'Kasir mencatat retur tanpa mengirim dana. Periksa transaksi asal dan riwayat pengembalian di Midtrans. Retur manual bisa tetap muncul sampai bukti terverifikasi. Jangan mengembalikan dana dua kali.';
 
   @override
   String sellStockLow(String qty) {

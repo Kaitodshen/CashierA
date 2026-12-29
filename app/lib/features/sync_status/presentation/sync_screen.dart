@@ -10,6 +10,7 @@ import 'package:cashiera/core/design_system/widgets/toasts.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
 import 'package:cashiera/core/providers.dart';
 import 'package:cashiera/core/sync/sync_item.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -135,7 +136,7 @@ class _SyncItemTile extends ConsumerWidget {
                 ),
                 if (item.lastError != null)
                   Text(
-                    item.lastError!,
+                    _safeSyncError(item.lastError!, l10n.syncStatusFailed),
                     style: muted?.copyWith(color: AppColors.error),
                   ),
               ],
@@ -160,6 +161,20 @@ class _SyncItemTile extends ConsumerWidget {
       ),
     );
   }
+}
+
+final _safeCodePattern = RegExp(r'^[a-z0-9_.-]{1,64}$');
+
+String _safeSyncError(String raw, String fallback) {
+  final trimmed = raw.trim();
+  if (kDebugMode) return trimmed;
+  if (_safeCodePattern.hasMatch(trimmed)) return trimmed;
+  final colon = trimmed.indexOf(':');
+  if (colon > 0) {
+    final prefix = trimmed.substring(0, colon).trim();
+    if (_safeCodePattern.hasMatch(prefix)) return prefix;
+  }
+  return fallback;
 }
 
 class _PlaceholderList extends StatelessWidget {

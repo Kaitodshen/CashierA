@@ -30,8 +30,11 @@ class PricingLine {
   /// The cashier's discount on this line, applied after promotions.
   final DiscountSpec? manualDiscount;
 
-  /// Unit price including modifiers.
-  Money get unitGross => unitPrice + modifiersUnitTotal;
+  /// Unit price including modifiers, never negative.
+  Money get unitGross {
+    final total = unitPrice + modifiersUnitTotal;
+    return total.isNegative ? Money.zero : total;
+  }
 
   /// `round((unit price + modifiers) × quantity)`, the database's line check.
   Money get gross => quantity.times(unitGross);
@@ -93,15 +96,24 @@ class Voucher {
   });
 
   factory fromJson(Map<String, dynamic> json) {
-    final value = (json['discount_value'] as num).toInt();
+    final rawValue = json['discount_value'];
+    if (rawValue is! num || !rawValue.isFinite) {
+      throw FormatException('Invalid discount_value', rawValue);
+    }
+    final value = rawValue.toInt();
+    if (value != rawValue) {
+      throw FormatException('Invalid discount_value', rawValue);
+    }
     DateTime? at(String key) {
       final raw = json[key] as String?;
       return raw == null ? null : DateTime.parse(raw);
     }
 
     final discount = switch (json['discount_type']) {
-      'percent' => PercentDiscount(value),
-      'fixed' => FixedDiscount(value),
+      'percent' when value >= 0 && value <= 10000 => PercentDiscount(value),
+      'fixed' when value >= 0 => FixedDiscount(value),
+      'percent' ||
+      'fixed' => throw FormatException('Discount value out of range', value),
       final other => throw FormatException('Unknown discount type', other),
     };
 

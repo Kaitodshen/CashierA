@@ -28,6 +28,19 @@ class AuditService {
     if (action == drawerNoSale && !approved) {
       throw const PosPermissionException('pos.open_drawer');
     }
+    if (action == drawerNoSale && approver!.employeeId == actor.employeeId) {
+      final rows = await (_db.select(
+        _db.localStaff,
+      )..where((s) => s.isActive.equals(true))).get();
+      final hasColleague = rows
+          .map(StaffMember.fromRow)
+          .any(
+            (s) => s.employeeId != actor.employeeId && s.can('pos.open_drawer'),
+          );
+      if (hasColleague) {
+        throw const PosStateException('independent_approval');
+      }
+    }
     await _db.syncQueueDao.enqueue(
       entity: 'audit',
       action: 'log',

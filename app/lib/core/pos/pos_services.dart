@@ -6,6 +6,7 @@ import 'package:cashiera/core/pos/cart.dart';
 import 'package:cashiera/core/pos/order_payload.dart';
 import 'package:cashiera/core/pos/pos_config.dart';
 import 'package:cashiera/core/pos/pos_errors.dart';
+import 'package:cashiera/core/printing/receipt_jobs.dart';
 import 'package:cashiera_core/cashiera_core.dart';
 import 'package:clock/clock.dart';
 import 'package:drift/drift.dart';
@@ -185,6 +186,12 @@ Future<void> addLocalStock(
   updates: {db.stockLevels},
 );
 
+/// A reserved QR is not a payment. Only the original attempt may resolve it.
+String? pendingQrisId(LocalOrderRow? row) => row == null
+    ? null
+    : ((jsonDecode(row.cartJson) as Map)['pending_qris'] as Map?)?['id']
+          as String?;
+
 /// Whether a held bill already carries QRIS money the gateway confirmed.
 bool hasGatewayPayment(LocalOrderRow order) =>
     ((jsonDecode(order.cartJson) as Map)['gateway_tenders'] as List?)
@@ -208,6 +215,8 @@ Money gatewayPaid(LocalOrderRow order) => Money(
 class OrderService {
   new(this._db, {this._uuid = const Uuid()});
 
+  ReceiptJobs get receiptJobs => ReceiptJobs(_db);
+
   static const _closedStatuses = {'completed', 'voided', 'cancelled'};
 
   final AppDatabase _db;
@@ -216,13 +225,56 @@ class OrderService {
   Future<String> _nextNumber(SaleContext ctx, DateTime at) =>
       nextDocumentNumber(_db, ctx, at);
 
-  void _checkDiscounts(Cart cart, Bill bill, SaleContext ctx) {
+  Future<void> _requireOpenShift(SaleContext ctx) async {
+    final shiftId = ctx.shiftId;
+    if (shiftId == null) throw const PosStateException('shift_required');
+    final shift = await (_db.select(
+      _db.localShifts,
+    )..where((s) => s.id.equals(shiftId))).getSingleOrNull();
+    if (shift == null ||
+        shift.status != 'open' ||
+        shift.storeId != ctx.config.storeId) {
+      throw const PosStateException('shift_closed');
+    }
+  }
+
+  Future<void> _requireApprover(
+    String approverId,
+    SaleContext ctx,
+    Set<String> permissions,
+  ) async {
+    final row = await (_db.select(
+      _db.localStaff,
+    )..where((s) => s.employeeId.equals(approverId))).getSingleOrNull();
+    if (row != null) {
+      final approver = StaffMember.fromRow(row);
+      if (!approver.isActive) {
+        throw PosPermissionException(permissions.first);
+      }
+      for (final p in permissions) {
+        if (!approver.can(p)) throw PosPermissionException(p);
+      }
+      return;
+    }
+    if (approverId == ctx.staff.employeeId && ctx.staff.isActive) {
+      for (final p in permissions) {
+        if (!ctx.staff.can(p)) throw PosPermissionException(p);
+      }
+      return;
+    }
+    throw PosPermissionException(permissions.first);
+  }
+
+  Future<void> _checkDiscounts(Cart cart, Bill bill, SaleContext ctx) async {
     if (bill.maxManualBps > 0 && !ctx.staff.can('pos.discount')) {
       throw const PosPermissionException('pos.discount');
     }
-    if (bill.needsApproval(ctx.config.discountApprovalBps) &&
-        cart.approvedBy == null) {
-      throw const PosStateException('approval_required');
+    if (bill.needsApproval(ctx.config.discountApprovalBps)) {
+      final approverId = cart.approvedBy;
+      if (approverId == null) {
+        throw const PosStateException('approval_required');
+      }
+      await _requireApprover(approverId, ctx, const {'pos.discount_override'});
     }
   }
 
@@ -248,14 +300,19 @@ class OrderService {
     required Cart cart,
     required Bill bill,
     required SaleContext ctx,
+    String? resolvedAttempt,
   }) async {
     if (!ctx.staff.can('pos.sell')) {
       throw const PosPermissionException('pos.sell');
     }
     if (cart.isEmpty) throw const PosStateException('empty');
-    _checkDiscounts(cart, bill, ctx);
     return await _db.transaction(() async {
+      await _checkDiscounts(cart, bill, ctx);
       final existing = await find(cart.orderId);
+      final pending = pendingQrisId(existing);
+      if (pending != resolvedAttempt) {
+        throw const PosStateException('gateway_unconfirmed');
+      }
       if (existing != null && _closedStatuses.contains(existing.status)) {
         throw const PosStateException('order_closed');
       }
@@ -312,10 +369,81 @@ class OrderService {
         throw const PosPermissionException('kasbon.manage');
       }
     }
-    _checkDiscounts(cart, bill, ctx);
 
     return await _db.transaction(() async {
+      await _requireOpenShift(ctx);
+      await _checkDiscounts(cart, bill, ctx);
       final existing = await find(cart.orderId);
+      final pending = pendingQrisId(existing);
+      if (cart.pendingQris != null ||
+          (pending != null &&
+              !cart.gatewayTenders.any((t) => t.id == pending))) {
+        throw const PosStateException('gateway_unconfirmed');
+      }
+      final settledIds = settlement.payments.map((p) => p.tender.id).toSet();
+      if (settledIds.length != settlement.payments.length ||
+          settlement.paidTotal + settlement.kasbonAmount != bill.grandTotal) {
+        throw const PosStateException('not_paid');
+      }
+      final original = existing == null
+          ? null
+          : Cart.fromJson(
+              (jsonDecode(existing.cartJson) as Map).cast<String, dynamic>(),
+            );
+      final requiredTenders = [
+        ...cart.gatewayTenders,
+        if (original != null) ...original.gatewayTenders,
+        if (original != null) ...original.splitTenders,
+      ];
+      for (final t in requiredTenders) {
+        if (!settlement.payments.any(
+          (p) =>
+              p.tender.id == t.id &&
+              p.tender.kind == t.kind &&
+              p.tender.methodId == t.methodId &&
+              p.tender.amount == t.amount &&
+              p.tender.provider == t.provider &&
+              p.tender.providerRef == t.providerRef,
+        )) {
+          throw const PosStateException('gateway_unconfirmed');
+        }
+      }
+      if (ctx.config.paymentOptions.isNotEmpty) {
+        final optionsById = {
+          for (final o in ctx.config.paymentOptions) o.id: o,
+        };
+        for (final p in settlement.payments) {
+          final t = p.tender;
+          final opt = optionsById[t.methodId];
+          if (opt == null) {
+            final recoveredGateway =
+                original != null &&
+                original.gatewayTenders.any(
+                  (g) =>
+                      g.id == t.id &&
+                      g.methodId == t.methodId &&
+                      g.kind == t.kind &&
+                      g.amount == t.amount &&
+                      g.provider != null &&
+                      (g.providerRef?.trim().isNotEmpty ?? false),
+                );
+            if (!recoveredGateway) throw const PosStateException('not_paid');
+            continue;
+          }
+          if (opt.kind != t.kind) {
+            throw const PosStateException('not_paid');
+          }
+          if (opt.gateway != null) {
+            if (t.provider != opt.gateway ||
+                (t.providerRef?.trim().isEmpty ?? true)) {
+              throw const PosStateException('gateway_unconfirmed');
+            }
+          } else if (opt.requiresReference &&
+              (t.reference?.trim().isEmpty ?? true)) {
+            throw const PosStateException('not_paid');
+          }
+        }
+      }
       if (existing != null && _closedStatuses.contains(existing.status)) {
         throw const PosStateException('order_closed');
       }
@@ -368,6 +496,7 @@ class OrderService {
         now,
       );
       await _customerEffects(payload, sign: 1, now: now);
+      await receiptJobs.schedule(row);
       return row;
     });
   }
@@ -394,13 +523,24 @@ class OrderService {
         throw const PosStateException('not_held');
       }
       final saved = jsonDecode(current.cartJson) as Map;
+      if (saved['pending_qris'] != null) {
+        throw const PosStateException('gateway_unconfirmed');
+      }
       if ((saved['gateway_tenders'] as List?)?.isNotEmpty ?? false) {
         throw const PosStateException('gateway_paid');
       }
-      if (current.printedAt != null &&
-          approvedBy == null &&
-          !ctx.staff.can('pos.void_after_print')) {
-        throw const PosStateException('approval_required');
+      final requiredPerms = <String>{
+        if (!canVoid) 'pos.void',
+        if (current.printedAt != null && !ctx.staff.can('pos.void_after_print'))
+          'pos.void_after_print',
+      };
+      if (requiredPerms.isNotEmpty) {
+        if (approvedBy == null) {
+          throw requiredPerms.contains('pos.void')
+              ? const PosPermissionException('pos.void')
+              : const PosStateException('approval_required');
+        }
+        await _requireApprover(approvedBy, ctx, requiredPerms);
       }
       final now = clock.now().toUtc();
       final payload = (jsonDecode(current.payloadJson) as Map)
@@ -451,20 +591,43 @@ class OrderService {
       throw const PosStateException('reason_required');
     }
     final canVoid = ctx.staff.can('pos.void');
+    if (approver != null && !approver.isActive) {
+      throw const PosPermissionException('pos.void');
+    }
     if (!canVoid && !(approver?.can('pos.void') ?? false)) {
       throw const PosPermissionException('pos.void');
     }
     return await _db.transaction(() async {
+      await _requireOpenShift(ctx);
       final current = await find(order.id);
       if (current == null || current.status != OrderStatus.completed.code) {
         throw const PosStateException('not_completed');
       }
-      final printed = current.printedAt != null;
+      final output = await receiptJobs.read(current.id);
+      if (output?.state == 'sending' || output?.drawer == 'sending') {
+        throw const PosStateException('print_busy');
+      }
+      final printed = current.printedAt != null || output?.state == 'uncertain';
       if (printed && approver == null) {
         throw const PosStateException('approval_required');
       }
       if (printed && !approver!.can('pos.void_after_print')) {
         throw const PosPermissionException('pos.void_after_print');
+      }
+      if (printed && approver!.employeeId == ctx.staff.employeeId) {
+        final staffRows = await (_db.select(
+          _db.localStaff,
+        )..where((s) => s.isActive.equals(true))).get();
+        final hasColleague = staffRows
+            .map(StaffMember.fromRow)
+            .any(
+              (s) =>
+                  s.employeeId != ctx.staff.employeeId &&
+                  s.can('pos.void_after_print'),
+            );
+        if (hasColleague) {
+          throw const PosStateException('independent_approval');
+        }
       }
       final refunds = await (_db.select(
         _db.localRefunds,
@@ -581,6 +744,23 @@ class OrderService {
           );
     }
   }
+
+  /// The operator checked the output and found the receipt. This action
+  /// sends neither a receipt nor a drawer pulse.
+  Future<void> confirmReceiptFound(String orderId) => _db.transaction(() async {
+    final order = await find(orderId);
+    if (order?.status != 'completed' ||
+        (await receiptJobs.read(orderId))?.state != 'uncertain') {
+      throw const PosStateException('order_closed');
+    }
+    await markPrinted(orderId);
+    await _db.customUpdate(
+      "UPDATE receipt_jobs SET state='sent' "
+      "WHERE order_id=? AND state='uncertain'",
+      variables: [Variable(orderId)],
+      updates: {_db.localOrders},
+    );
+  });
 
   /// The receipt went to a printer: later voids need approval.
   Future<void> markPrinted(String orderId) => _db.transaction(() async {

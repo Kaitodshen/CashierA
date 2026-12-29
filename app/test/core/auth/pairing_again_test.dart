@@ -109,7 +109,10 @@ void main() {
     container = ProviderContainer(
       overrides: [
         appEnvProvider.overrideWithValue(
-          const AppEnv(supabaseUrl: 'http://x', supabaseAnonKey: 'k'),
+          const AppEnv(
+            supabaseUrl: 'https://x.supabase.co',
+            supabaseAnonKey: 'k',
+          ),
         ),
         appDatabaseProvider.overrideWithValue(db),
         terminalBackendProvider.overrideWithValue(backend),
@@ -232,5 +235,43 @@ void main() {
       expect(row.read<String>('device_id'), 'dev-1');
     }
     expect(backend.retired, isEmpty);
+  });
+
+  test('AppEnv requires HTTPS except for local loopback URLs', () {
+    expect(
+      const AppEnv(
+        supabaseUrl: 'https://proj.supabase.co',
+        supabaseAnonKey: 'k',
+      ).isConfigured,
+      isTrue,
+    );
+    expect(
+      const AppEnv(
+        supabaseUrl: 'http://127.0.0.1:54321',
+        supabaseAnonKey: 'k',
+      ).isConfigured,
+      isTrue,
+    );
+    expect(
+      const AppEnv(
+        supabaseUrl: 'http://localhost:54321',
+        supabaseAnonKey: 'k',
+      ).isConfigured,
+      isTrue,
+    );
+    expect(
+      const AppEnv(
+        supabaseUrl: 'http://evil.example.com',
+        supabaseAnonKey: 'k',
+      ).isConfigured,
+      isFalse,
+    );
+    expect(
+      const AppEnv(
+        supabaseUrl: 'http://192.168.1.10:54321',
+        supabaseAnonKey: 'k',
+      ).isConfigured,
+      isFalse,
+    );
   });
 }

@@ -1,3 +1,4 @@
+import 'package:cashiera/core/auth/models.dart';
 import 'package:cashiera/core/database/app_database.dart';
 import 'package:cashiera/core/design_system/widgets/toasts.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
@@ -9,6 +10,7 @@ import 'package:cashiera/core/providers.dart';
 import 'package:cashiera/features/sell/presentation/sell_dialogs.dart';
 import 'package:cashiera/features/sell/presentation/sell_providers.dart';
 import 'package:cashiera_core/cashiera_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:printing/printing.dart';
@@ -18,10 +20,12 @@ String printerErrorText(AppLocalizations l10n, PrinterException e) =>
       'not_configured' => l10n.printNotConfigured,
       'unsupported' => l10n.printUnsupported,
       'connect_failed' => l10n.printConnectFailed,
-      'send_failed' => l10n.printSendFailed,
+      'send_failed' || 'check_paper' => l10n.printCheckPaper,
+      'check_drawer' => l10n.drawerCheck,
+      'busy' => l10n.printBusy,
       'invalid_address' => l10n.printInvalidAddress,
       'no_drawer' => l10n.drawerNotSet,
-      _ => l10n.printFailed('$e'),
+      _ => l10n.printFailed(kDebugMode ? '$e' : e.code),
     };
 
 String refundProblemText(AppLocalizations l10n, RefundProblem p) => switch (p) {
@@ -34,11 +38,17 @@ String refundProblemText(AppLocalizations l10n, RefundProblem p) => switch (p) {
 /// Cashier-facing text for anything the till services throw.
 String posErrorText(AppLocalizations l10n, Object e) => switch (e) {
   PosStateException(:final code) => switch (code) {
+    'print_busy' => l10n.printBusy,
     'shift_required' => l10n.payShiftRequired,
     'not_paid' => l10n.payNotPaid,
     'kasbon_requires_customer' => l10n.payKasbonCustomer,
     'approval_required' => l10n.sellNeedsApproval,
     'gateway_paid' => l10n.sellClearPaidQris,
+    'gateway_unconfirmed' => l10n.qrisUnconfirmed,
+    'refund_method_limit' => l10n.refundMethodLimit,
+    'independent_approval' => l10n.independentApproval,
+    'shift_note_required' => l10n.closeNoteRequired,
+    'split_pending' => l10n.shiftUnfinishedSplit,
     'order_closed' => l10n.posErrOrderClosed,
     'not_held' => l10n.posErrNotHeld,
     'kasbon_disabled' => l10n.posErrKasbonDisabled,
@@ -61,8 +71,16 @@ String posErrorText(AppLocalizations l10n, Object e) => switch (e) {
   ),
   RefundRejected(:final problem) => refundProblemText(l10n, problem),
   PrinterException() => printerErrorText(l10n, e),
-  _ => l10n.commonError('$e'),
+  _ => _unknownPosError(l10n, e),
 };
+
+String _unknownPosError(AppLocalizations l10n, Object e) {
+  if (kDebugMode) {
+    debugPrint('posErrorText unexpected error: $e');
+    return l10n.commonError('$e');
+  }
+  return l10n.commonError('unexpected_error');
+}
 
 /// Sends [doc] to the receipt printer. Shows what went wrong and returns
 /// false when it did not print; never throws.
@@ -97,74 +115,101 @@ Future<void> openDrawerIfAny(BuildContext context, WidgetRef ref) async {
   }
 }
 
-/// Prints [order]'s receipt: on the thermal printer when one is set up
-/// (copies are marked and audited), else through the system print dialog.
+/// Receipt history, system printing and sharing all use the same claim.
 Future<void> printReceipt(
   BuildContext context,
   WidgetRef ref,
   LocalOrderRow order, {
   required ReceiptLabels labels,
-  bool openDrawer = false,
+  bool share = false,
+  bool automatic = false,
 }) async {
   final l10n = context.l10n;
-  final config = ref.read(posConfigProvider).value;
   final ctx = ref.read(saleContextProvider);
-  if (config == null || ctx == null) return;
-  final printerService = ref.read(printerServiceProvider);
-  final orderService = ref.read(orderServiceProvider);
-  final auditService = ref.read(auditServiceProvider);
+  if (ctx == null) return;
+  final orders = ref.read(orderServiceProvider);
+  final printers = ref.read(printerServiceProvider);
+  final printing = ReceiptPrinting(
+    printers: printers,
+    orders: orders,
+    audit: ref.read(auditServiceProvider),
+  );
   final sync = ref.read(syncSchedulerProvider.notifier);
-  final receipt = ReceiptData.fromOrder(order, config);
-  final printer = await ref.read(printerRepositoryProvider).current();
   try {
-    if (printer == null) {
-      final bytes = await buildReceiptPdf(receipt, labels);
-      final printed = await Printing.layoutPdf(
-        name: receipt.orderNumber,
-        onLayout: (_) async => bytes,
-      );
-      if (printed && order.printedAt == null) {
-        await orderService.markPrinted(order.id);
+    final printer = await printers.current();
+    if (automatic) {
+      if (printer == null) return;
+      try {
+        await printing.saleDrawer(order, printer);
+      } on PrinterException {
+        if (context.mounted) AppToast.error(context, l10n.drawerCheck);
       }
+      if (!printer.autoPrint) return;
+    }
+    var checked = false;
+    if (!automatic &&
+        (await orders.receiptJobs.read(order.id))?.state == 'uncertain') {
+      if (!context.mounted) return;
+      checked =
+          await showDialog<bool>(
+            context: context,
+            builder: (dialog) => AlertDialog(
+              title: Text(l10n.receiptReprint),
+              content: Text(l10n.printCheckPaper),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialog, false),
+                  child: Text(l10n.commonCancel),
+                ),
+                FilledButton(
+                  key: const Key('receipt-checked-copy'),
+                  onPressed: () => Navigator.pop(dialog, true),
+                  child: Text(l10n.printCheckedCopy),
+                ),
+              ],
+            ),
+          ) ??
+          false;
+      if (!checked) return;
+    }
+    final receipt = ReceiptData.fromOrder(order, ctx.config);
+    if (share || printer == null) {
+      await printing.output(
+        order: order,
+        staff: ctx.staff,
+        storeId: ctx.config.storeId,
+        channel: share ? 'pdf' : 'system',
+        checkedPaper: checked,
+        send: (copy) async {
+          final bytes = await buildReceiptPdf(receipt, labels, copy: copy);
+          if (share) {
+            return await Printing.sharePdf(
+              bytes: bytes,
+              filename: '${receipt.orderNumber}.pdf',
+            );
+          }
+          return await Printing.layoutPdf(
+            name: receipt.orderNumber,
+            onLayout: (_) async => bytes,
+          );
+        },
+      );
       return;
     }
-    await ReceiptPrinting(
-      printers: printerService,
-      orders: orderService,
-      audit: auditService,
-    ).printOrder(
+    final sent = await printing.printOrder(
       order: order,
       receipt: receipt,
       labels: labels,
       staff: ctx.staff,
-      storeId: config.storeId,
-      openDrawer: openDrawer,
+      storeId: ctx.config.storeId,
+      checkedPaper: checked,
+      automaticPrinter: automatic ? printer : null,
     );
-    if (context.mounted) AppToast.success(context, l10n.receiptPrinted);
-  } on PrinterException catch (e) {
-    if (context.mounted) AppToast.error(context, printerErrorText(l10n, e));
+    if (sent && context.mounted) AppToast.success(context, l10n.receiptPrinted);
   } on Exception catch (e) {
-    if (context.mounted) AppToast.error(context, l10n.commonError('$e'));
+    if (context.mounted) AppToast.error(context, posErrorText(l10n, e));
   } finally {
     sync.syncNow().ignore();
-  }
-}
-
-/// Right after a sale: print when auto-print is on (opening the drawer for
-/// cash), else just open the drawer for cash.
-Future<void> afterSale(
-  BuildContext context,
-  WidgetRef ref,
-  LocalOrderRow order, {
-  required ReceiptLabels labels,
-}) async {
-  final printer = await ref.read(printerRepositoryProvider).current();
-  if (printer == null || !context.mounted) return;
-  final cash = ReceiptPrinting.tookCash(order);
-  if (printer.autoPrint) {
-    await printReceipt(context, ref, order, labels: labels, openDrawer: cash);
-  } else if (cash) {
-    await openDrawerIfAny(context, ref);
   }
 }
 
@@ -189,12 +234,21 @@ Future<void> openDrawerNoSale(BuildContext context, WidgetRef ref) async {
     title: l10n.drawerReasonTitle,
     label: l10n.shiftMovementReason,
     minLength: 3,
+    maxLength: 250,
     tooShort: l10n.reasonShort,
   );
   if (reason == null || !context.mounted) return;
+  final roster = ref.read(rosterProvider).value ?? const <StaffMember>[];
+  final requireColleague = roster.any(
+    (s) =>
+        s.isActive &&
+        s.employeeId != ctx.staff.employeeId &&
+        s.can('pos.open_drawer'),
+  );
   final approver = await showApprovalDialog(
     context,
     permission: 'pos.open_drawer',
+    excludeEmployeeId: requireColleague ? ctx.staff.employeeId : null,
     reason: l10n.drawerApprovalReason(reason),
   );
   if (approver == null || !context.mounted) return;
@@ -202,7 +256,6 @@ Future<void> openDrawerNoSale(BuildContext context, WidgetRef ref) async {
   final auditService = ref.read(auditServiceProvider);
   final sync = ref.read(syncSchedulerProvider.notifier);
   try {
-    await printerService.kickDrawer(using: printer);
     await auditService.log(
       storeId: ctx.config.storeId,
       action: AuditService.drawerNoSale,
@@ -210,9 +263,10 @@ Future<void> openDrawerNoSale(BuildContext context, WidgetRef ref) async {
       approver: approver,
       entityType: 'shift',
       entityId: ctx.shiftId,
-      details: {'reason': reason},
+      details: {'reason': reason, 'event': 'requested'},
     );
     sync.syncNow().ignore();
+    await printerService.kickDrawer(using: printer);
     if (context.mounted) AppToast.success(context, l10n.drawerOpened);
   } on Exception catch (e) {
     if (context.mounted) AppToast.error(context, posErrorText(l10n, e));

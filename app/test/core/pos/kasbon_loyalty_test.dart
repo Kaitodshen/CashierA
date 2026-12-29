@@ -238,14 +238,14 @@ void main() {
           payload: {'points_earned': 10, 'grand_total': 105000},
           refundAmounts: [35000, 35000, 35000],
         ),
-        [3, 3, 3],
+        [3, 3, 4],
       );
       expect(
         pointsReversedByRefunds(
           payload: {'points_earned': 10, 'grand_total': 105000},
           refundAmounts: [104999, 1],
         ),
-        [9, 0],
+        [9, 1],
       );
     });
   });
@@ -427,6 +427,35 @@ void main() {
         ),
       );
       expect((await refunds.info(order)).refundable, const Money(25000));
+    });
+
+    test('repayment rejects a closed shift', () async {
+      await sell('o-1', 10, (d) => [tender(TenderKind.kasbon, d.rupiah)]);
+      await at(
+        () => shifts.close(
+          shift: shift,
+          staff: cashier,
+          counted: const Money(100000),
+          config: config,
+        ),
+      );
+      await expectLater(
+        at(
+          () => kasbon.repay(
+            customerId: rudi.id,
+            amount: const Money(5000),
+            methodType: 'cash',
+            ctx: ctx,
+          ),
+        ),
+        throwsA(
+          isA<PosStateException>().having(
+            (e) => e.code,
+            'code',
+            'shift_closed',
+          ),
+        ),
+      );
     });
   });
 }

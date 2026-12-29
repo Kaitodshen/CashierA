@@ -1,3 +1,5 @@
+import 'package:cashiera/app/access.dart';
+import 'package:cashiera/app/app_mode.dart';
 import 'package:cashiera/core/auth/models.dart';
 import 'package:cashiera/core/auth/pin_verifier.dart';
 import 'package:cashiera/core/design_system/tokens.dart';
@@ -11,6 +13,7 @@ import 'package:cashiera/core/l10n/l10n.dart';
 import 'package:cashiera/core/providers.dart';
 import 'package:cashiera/core/session/session_controller.dart';
 import 'package:cashiera/features/pos_home/presentation/widgets/terminal_status_chip.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -57,10 +60,19 @@ class _PinLockScreenState extends ConsumerState<PinLockScreen> {
         };
       });
       if (result case PinOk(:final staff)) {
+        if (terminalLanding(staff) == AppRoutes.lock) {
+          setState(() => _message = l10n.pinNoPin);
+          return;
+        }
         ref.read(sessionControllerProvider.notifier).unlock(staff);
       }
     } on Object catch (e) {
-      if (mounted) setState(() => _message = l10n.commonError('$e'));
+      if (kDebugMode) debugPrint('PinLockScreen._verify error: $e');
+      if (mounted) {
+        setState(
+          () => _message = l10n.commonError(kDebugMode ? '$e' : 'pin_error'),
+        );
+      }
     } finally {
       if (mounted) setState(() => _checking = false);
     }
@@ -73,7 +85,13 @@ class _PinLockScreenState extends ConsumerState<PinLockScreen> {
       await ref.read(sessionControllerProvider.notifier).refreshRoster();
       if (mounted) AppToast.success(context, l10n.lockStaffRefreshed);
     } on Exception catch (e) {
-      if (mounted) AppToast.error(context, l10n.commonError('$e'));
+      if (kDebugMode) debugPrint('PinLockScreen._refreshRoster error: $e');
+      if (mounted) {
+        AppToast.error(
+          context,
+          l10n.commonError(kDebugMode ? '$e' : 'sync_error'),
+        );
+      }
     } finally {
       if (mounted) setState(() => _refreshing = false);
     }

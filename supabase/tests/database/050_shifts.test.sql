@@ -31,7 +31,8 @@ $$;
 create or replace function pg_temp.close(p_shift text, p_counted bigint, p_client_expected bigint)
 returns jsonb language sql as $$
   select jsonb_build_object('id', tests.uuid(p_shift), 'closed_by', tests.id('emp.eko'), 'closed_at', now(),
-                            'counted_cash', p_counted, 'client_expected_cash', p_client_expected)
+                            'counted_cash', p_counted, 'client_expected_cash', p_client_expected,
+                            'note', 'Drawer counted twice')
 $$;
 
 select tests.act_as(tests.id('user.device_pst'));

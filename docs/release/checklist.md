@@ -10,7 +10,8 @@ Use a fresh copy for each release candidate. Record the commit, date, platform a
 - [ ] Confirm migration version `20261108002200` is available. Test the migration against existing staging data. Reconcile sale, payment, stock and audit totals.
 - [ ] Run the database suite against a disposable Supabase test instance. Never run the suite in production.
 - [ ] Test two terminals selling and receiving stock while offline. Reconnect them and compare balances, dining tables, orders, loyalty points and receivables with the back office.
-- [ ] Confirm the terminal access (`20261109002300`), staff invitations (`20261118002200`) and offline sales (`20261222002300`) migrations are applied in order before releasing the combined app.
+- [ ] Confirm the terminal access (`20261109002300`), staff invitations (`20261118002200`), offline sales (`20261222002300`), QRIS verification (`20261229000100`), shift reconciliation (`20261229000200`), and security hardening (`20261229000300`, `20261229000400`) migrations are applied in order before releasing the combined app.
+- [ ] Run `go test ./...` in `tools/desk/` on a Go 1.25 build host before compiling `CashierA-Desk.exe`.
 - [ ] Take a till offline, sell with a promo, switch the promo off, reconnect. The sale is booked and a `SALE_REVIEW` alert appears.
 - [ ] Revoke a till with unsent sales, then pair it again with the same store. The sales arrive and the old shift can be closed.
 - [ ] Try pairing a till that has unsent sales with another store. Cancel first and check that the queue is intact. After confirming a switch, verify that the old items are in `sync_recovery` with their original identifiers and the new store has an empty queue.
@@ -23,7 +24,7 @@ Use a fresh copy for each release candidate. Record the commit, date, platform a
 - ⬜ Migrations pushed, with no seed. Anonymous sign-ins on, with CAPTCHA.
 - ⬜ Owner account, stores, staff and PINs created. The demo PINs from `seed.sql` don't exist in production.
 - ⬜ The Midtrans **production** server key is set as a function secret, and `MIDTRANS_IS_PRODUCTION=true`.
-- ⬜ All three functions are deployed; the webhook URL is set in the Midtrans dashboard.
+- ⬜ All five Edge Functions are deployed (`qris-create`, `qris-status`, `qris-cancel`, `midtrans-webhook`, `staff-invite`); only `midtrans-webhook` uses `--no-verify-jwt`, `ALLOWED_ORIGINS` is set to your web admin origin (plus `http://127.0.0.1:49376` if using Desk), and the webhook URL is set in the Midtrans dashboard.
 - ⬜ Sandbox run done: QRIS paid, a QR left to expire, a QR cancelled, a duplicate webhook resent from the dashboard. Each matches Pembayaran QRIS.
 - ⬜ No secret in the repository: `git grep -n "Mid-server-"` shows only the fake test key `SB-Mid-server-TEST`.
 
@@ -33,7 +34,7 @@ Use a fresh copy for each release candidate. Record the commit, date, platform a
 - ⬜ `config/prod.json` points at production and has the anon key only.
 - ⬜ Android: signed with the upload key, not the debug key (`keytool -printcert -jarfile app-release.apk` shows the company certificate). The AAB is uploaded to the internal testing track.
 - ⬜ Windows: the installer installs, upgrades over the previous version keeping the pairing, and uninstalls cleanly.
-- ⬜ Web: back office served over HTTPS, and sign-in works.
+- ⬜ Web: back office served over HTTPS with HTTP security headers (`Content-Security-Policy: frame-ancestors 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`), and sign-in works.
 
 ## 4. On real devices
 

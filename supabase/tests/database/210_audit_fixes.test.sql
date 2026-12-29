@@ -557,8 +557,12 @@ select is(
 -- 13. BUG-28..BUG-32: Payment Gateway SQL hardening
 -- =============================================================================
 select tests.act_as(tests.id('user.device_pst'));
+select public.sync_push(tests.uuid('210:hold:' || x), 'order', 'upsert',
+  tests.order_payload(tests.uuid('210:ord:' || x), tests.id('store.pst'), tests.uuid('210:shift:pst'),
+    tests.id('emp.eko'), num, '[{"sku":"MNM-AIR-600","qty":"1"}]', 'held', 1))
+from (values ('gw1','PST-GW-1'), ('gw_a','PST-GW-A')) q(x,num);
 select public.gateway_charge_open(jsonb_build_object(
-  'id', tests.uuid('210:chg:1'), 'store_id', tests.id('store.pst'),
+  'id', tests.uuid('210:chg:1'), 'order_version', 1, 'store_id', tests.id('store.pst'),
   'payment_method_id', (select value #>> '{}' from t_v where name = 'qris_dyn'),
   'order_id', tests.uuid('210:ord:gw1'), 'order_number', 'PST-GW-1', 'amount', 4000));
 
@@ -603,7 +607,7 @@ select public.gateway_charge_open(jsonb_build_object(
   'id', md5(tests.uuid('210:ord:gw_b')::text || ':pay:1')::uuid,
   'store_id', tests.id('store.pst'),
   'payment_method_id', (select value #>> '{}' from t_v where name = 'qris_dyn'),
-  'order_id', tests.uuid('210:ord:gw_a'), 'order_number', 'PST-GW-A', 'amount', 4000));
+  'order_id', tests.uuid('210:ord:gw_a'), 'order_number', 'PST-GW-A', 'order_version', 1, 'amount', 4000));
 select pg_temp.act_as_service();
 select public.gateway_charge_settle(md5(tests.uuid('210:ord:gw_b')::text || ':pay:1')::uuid, 'paid', 4000, 'mt-rebind-1');
 select tests.act_as(tests.id('user.device_pst'));

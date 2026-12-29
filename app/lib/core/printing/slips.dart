@@ -3,15 +3,12 @@ import 'package:cashiera/core/pos/receipt.dart';
 import 'package:cashiera/core/pos/shift_report_text.dart';
 import 'package:cashiera_core/cashiera_core.dart';
 
-/// A sale receipt for a thermal printer. [openDrawer] pulses the drawer
-/// first (cash sales); [copy] marks a reprint.
+/// Receipts and copies never carry a drawer command.
 ReceiptDocument receiptDocument(
   ReceiptData r,
   ReceiptLabels l, {
-  bool openDrawer = false,
   bool copy = false,
 }) => ReceiptDocument([
-  if (openDrawer) const PrintDrawer(),
   for (final (i, line) in r.headerLines.indexed)
     PrintText(line, align: PrintAlign.center, bold: i == 0, large: i == 0),
   if (r.status != 'completed')
@@ -103,11 +100,7 @@ class RefundSlipData {
   final String reasonLine;
 }
 
-ReceiptDocument refundSlipDocument(
-  RefundSlipData r, {
-  bool openDrawer = false,
-}) => ReceiptDocument([
-  if (openDrawer) const PrintDrawer(),
+ReceiptDocument refundSlipDocument(RefundSlipData r) => ReceiptDocument([
   for (final (i, line) in r.headerLines.indexed)
     PrintText(line, align: PrintAlign.center, bold: i == 0),
   PrintText(r.title, align: PrintAlign.center, bold: true, large: true),
@@ -173,11 +166,7 @@ class KasbonSlipData {
   final String? settledText;
 }
 
-ReceiptDocument kasbonSlipDocument(
-  KasbonSlipData r, {
-  bool openDrawer = false,
-}) => ReceiptDocument([
-  if (openDrawer) const PrintDrawer(),
+ReceiptDocument kasbonSlipDocument(KasbonSlipData r) => ReceiptDocument([
   for (final (i, line) in r.headerLines.indexed)
     PrintText(line, align: PrintAlign.center, bold: i == 0),
   PrintText(r.title, align: PrintAlign.center, bold: true),

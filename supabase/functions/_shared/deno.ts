@@ -2,37 +2,42 @@
 // HTTP helpers. The logic lives in handlers.ts (tested under Node).
 
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
-import type { Charge, Deps, GatewayDb, Reply } from './handlers.ts';
-import type { ChargeStatus } from './midtrans.ts';
+import type { Deps, Reply } from './handlers.ts';
+import { gatewayDb } from './gateway-db.ts';
+import { corsHeadersFor, isPlainObject, parseAllowedOrigins, readJsonBody } from './http.ts';
 import type { StaffDb, StaffDeps } from './staff.ts';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
+export { isPlainObject, readJsonBody };
 
-export function preflight(req: Request): Response | null {
-  return req.method === 'OPTIONS' ? new Response('ok', { headers: corsHeaders }) : null;
+function allowedOrigins(): Set<string> {
+  return parseAllowedOrigins(Deno.env.get('ALLOWED_ORIGINS'), Deno.env.get('SITE_URL'));
 }
 
-export function reply(r: Reply): Response {
+export function preflight(req: Request): Response | null {
+  if (req.method !== 'OPTIONS') return null;
+  const origin = req.headers.get('Origin');
+  const allowed = allowedOrigins();
+  const headers = corsHeadersFor(origin, allowed);
+  if (origin && !headers['Access-Control-Allow-Origin']) {
+    return new Response(null, { status: 403, headers: { Vary: 'Origin' } });
+  }
+  return new Response(null, { status: 204, headers });
+}
+
+export function reply(r: Reply, req?: Request): Response {
+  const headers = corsHeadersFor(req?.headers.get('Origin'), allowedOrigins());
   return new Response(JSON.stringify(r.body), {
     status: r.status,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
   });
 }
 
-/** Server-to-server webhook reply (no wildcard CORS headers). */
+/** Server-to-server webhook reply (no CORS headers). */
 export function webhookReply(r: Reply): Response {
   return new Response(JSON.stringify(r.body), {
     status: r.status,
     headers: { 'Content-Type': 'application/json' },
   });
-}
-
-export function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return v != null && typeof v === 'object' && !Array.isArray(v);
 }
 
 function parseExpiryMinutes(raw: string | undefined): number {
@@ -65,38 +70,13 @@ export function gatewayDeps(req: Request | null): Deps {
     auth: { persistSession: false },
     global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
   });
-  const db: GatewayDb = {
-    open: (input) => call<Charge>(caller, 'gateway_charge_open', { p: input }),
-    statusAsCaller: (id) => call<Charge>(caller, 'gateway_charge_status', { p_id: id }),
-    authorizeCancelAsCaller: (id) => call<Charge>(caller, 'gateway_charge_cancel_authorize', { p_id: id }),
-    attach: (id, ref, qr, expiresAt, raw) =>
-      call<Charge>(service, 'gateway_charge_attach', {
-        p_id: id,
-        p_provider_ref: ref,
-        p_qr_string: qr,
-        p_expires_at: expiresAt,
-        p_raw: raw,
-      }),
-    settle: (id, status, gross, trx, raw) =>
-      call(service, 'gateway_charge_settle', {
-        p_id: id,
-        p_status: status,
-        p_gross_amount: gross,
-        p_transaction_id: trx,
-        p_raw: raw,
-      }),
-    logMismatch: async (id: string, reported: number | null, status: ChargeStatus) => {
-      await call<unknown>(service, 'gateway_charge_log_mismatch', {
-        p_id: id,
-        p_reported: reported,
-        p_status: status,
-      });
-    },
-  };
+  const db = gatewayDb(caller, service, call);
   return {
     db,
     fetch,
     serverKey: Deno.env.get('MIDTRANS_SERVER_KEY') ?? '',
+    signatureSecret: Deno.env.get('MIDTRANS_SIGNATURE_SECRET_KEY')?.trim() ?? '',
+    merchantId: Deno.env.get('MIDTRANS_MERCHANT_ID')?.trim() ?? '',
     isProduction: Deno.env.get('MIDTRANS_IS_PRODUCTION') === 'true',
     expiryMinutes: parseExpiryMinutes(Deno.env.get('QRIS_EXPIRY_MINUTES')),
   };
@@ -113,6 +93,23 @@ export function staffDeps(req: Request): StaffDeps {
     auth: { persistSession: false },
     global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
   });
+  let actorEmployeeId: string | null | undefined;
+  const resolveActor = async (): Promise<string | null> => {
+    if (actorEmployeeId !== undefined) return actorEmployeeId;
+    try {
+      const principal = await call<{ kind?: string; employee_id?: string | null }>(
+        caller,
+        'current_principal',
+        {},
+      );
+      actorEmployeeId = principal?.kind === 'employee' && typeof principal.employee_id === 'string'
+        ? principal.employee_id
+        : null;
+    } catch {
+      actorEmployeeId = null;
+    }
+    return actorEmployeeId;
+  };
   const db: StaffDb = {
     prepareAsCaller: async (id, email) => ({
       resend: await call<boolean>(caller, 'prepare_staff_invite', { p_employee_id: id, p_email: email }),
@@ -125,8 +122,25 @@ export function staffDeps(req: Request): StaffDeps {
       if (error) throw new Error(error.message);
       return { userId: data.user.id };
     },
-    link: (id, userId, email) =>
-      call(service, 'link_staff_login', { p_employee_id: id, p_auth_user_id: userId, p_email: email }),
+    link: async (id, userId, email) => {
+      await call(service, 'link_staff_login', {
+        p_employee_id: id,
+        p_auth_user_id: userId,
+        p_email: email,
+        p_actor_employee_id: await resolveActor(),
+      });
+    },
+    deleteUser: async (userId) => {
+      const { error } = await service.auth.admin.deleteUser(userId);
+      if (error) throw new Error(error.message);
+    },
+    auditResend: async (id, email) => {
+      await call(service, 'audit_staff_invite_resend', {
+        p_employee_id: id,
+        p_email: email,
+        p_actor_employee_id: await resolveActor(),
+      });
+    },
   };
   return { db, siteUrl: Deno.env.get('SITE_URL') ?? '' };
 }

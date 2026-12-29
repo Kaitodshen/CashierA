@@ -2879,8 +2879,44 @@ abstract class AppLocalizations {
   /// No description provided for @drawerOpened.
   ///
   /// In id, this message translates to:
-  /// **'Laci dibuka.'**
+  /// **'Perintah buka laci dikirim.'**
   String get drawerOpened;
+
+  /// No description provided for @drawerCheck.
+  ///
+  /// In id, this message translates to:
+  /// **'Periksa laci. Jika tetap tertutup, minta persetujuan untuk membukanya secara terpisah.'**
+  String get drawerCheck;
+
+  /// No description provided for @printBusy.
+  ///
+  /// In id, this message translates to:
+  /// **'Struk sedang dikirim.'**
+  String get printBusy;
+
+  /// No description provided for @printPending.
+  ///
+  /// In id, this message translates to:
+  /// **'Penjualan tersimpan. Periksa printer dan coba cetak struk saja.'**
+  String get printPending;
+
+  /// No description provided for @printCheckPaper.
+  ///
+  /// In id, this message translates to:
+  /// **'Hasil belum pasti. Periksa kertas atau berkas yang dibagikan sebelum membuat salinan. Jangan tagih lagi.'**
+  String get printCheckPaper;
+
+  /// No description provided for @printCheckedCopy.
+  ///
+  /// In id, this message translates to:
+  /// **'Sudah diperiksa, buat salinan'**
+  String get printCheckedCopy;
+
+  /// No description provided for @receiptFound.
+  ///
+  /// In id, this message translates to:
+  /// **'Struk ditemukan, tanpa salinan'**
+  String get receiptFound;
 
   /// No description provided for @drawerNotSet.
   ///
@@ -3371,7 +3407,7 @@ abstract class AppLocalizations {
   /// No description provided for @refundMethod.
   ///
   /// In id, this message translates to:
-  /// **'Dikembalikan lewat'**
+  /// **'Metode awal dan sisa yang bisa dikembalikan'**
   String get refundMethod;
 
   /// No description provided for @refundViaCash.
@@ -3499,6 +3535,12 @@ abstract class AppLocalizations {
   /// In id, this message translates to:
   /// **'Dikembalikan: {method}'**
   String refundSlipMethod(String method);
+
+  /// No description provided for @refundSlipPending.
+  ///
+  /// In id, this message translates to:
+  /// **'Menunggu refund penyedia ({method})'**
+  String refundSlipPending(String method);
 
   /// No description provided for @refundSlipReason.
   ///
@@ -6494,16 +6536,46 @@ abstract class AppLocalizations {
   /// **'{amount} di-refund lewat QRIS tetapi belum dikembalikan. Kembalikan ke pelanggan dari dashboard Midtrans.'**
   String returnQrisRefund(String amount);
 
+  /// No description provided for @qrisCheckStatus.
+  ///
+  /// In id, this message translates to:
+  /// **'Periksa status QRIS'**
+  String get qrisCheckStatus;
+
+  /// No description provided for @refundMethodLimit.
+  ///
+  /// In id, this message translates to:
+  /// **'Nominal melebihi sisa pembayaran lewat metode ini. Kurangi retur atau pilih metode pembayaran awal lainnya.'**
+  String get refundMethodLimit;
+
+  /// No description provided for @refundExternalDue.
+  ///
+  /// In id, this message translates to:
+  /// **'Retur hanya dicatat di kasir. Kembalikan dana melalui penyedia pembayaran awal dan periksa hasilnya.'**
+  String get refundExternalDue;
+
+  /// No description provided for @independentApproval.
+  ///
+  /// In id, this message translates to:
+  /// **'Retur harus disetujui oleh petugas lain yang berwenang.'**
+  String get independentApproval;
+
+  /// No description provided for @shiftUnfinishedSplit.
+  ///
+  /// In id, this message translates to:
+  /// **'Selesaikan pembayaran di menu Tersimpan sebelum menutup shift. Jangan menagih pembayaran yang sama dua kali.'**
+  String get shiftUnfinishedSplit;
+
   /// No description provided for @qrisLeave.
   ///
   /// In id, this message translates to:
-  /// **'Tetap keluar'**
+  /// **'Simpan tagihan'**
   String get qrisLeave;
 
   /// No description provided for @qrisLeft.
   ///
   /// In id, this message translates to:
-  /// **'QR belum dibatalkan. Pastikan pelanggan tidak membayarnya. Kalau terbayar, muncul di back office sebagai dibayar tanpa penjualan.'**
+  /// **'QRIS belum dibatalkan. Buka kembali tagihan di menu Tersimpan sebelum menerima pembayaran lain.'**
   String get qrisLeft;
 
   /// No description provided for @qrisNotSaved.
@@ -6515,7 +6587,7 @@ abstract class AppLocalizations {
   /// No description provided for @gatewayReturnDue.
   ///
   /// In id, this message translates to:
-  /// **'Kembalikan {amount}'**
+  /// **'Periksa retur {amount}'**
   String gatewayReturnDue(String amount);
 
   /// No description provided for @gatewayReturnTotal.
@@ -6527,7 +6599,7 @@ abstract class AppLocalizations {
   /// No description provided for @gatewayReturnHint.
   ///
   /// In id, this message translates to:
-  /// **'Penjualan ini di-void atau di-refund lewat QRIS. Aplikasi tidak mengirim uang kembali: periksa satu per satu di dashboard Midtrans. Daftar ini tetap menampilkannya setelah uang dikembalikan.'**
+  /// **'Kasir mencatat retur tanpa mengirim dana. Periksa transaksi asal dan riwayat pengembalian di Midtrans. Retur manual bisa tetap muncul sampai bukti terverifikasi. Jangan mengembalikan dana dua kali.'**
   String get gatewayReturnHint;
 
   /// No description provided for @sellStockLow.

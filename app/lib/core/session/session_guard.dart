@@ -129,11 +129,7 @@ class _SessionGuardState extends ConsumerState<SessionGuard>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    setState(
-      () => _hidden =
-          state == AppLifecycleState.hidden ||
-          state == AppLifecycleState.paused,
-    );
+    setState(() => _hidden = state != AppLifecycleState.resumed);
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       _lockTerminal();

@@ -44,9 +44,9 @@ void main() {
       expect(submitted, ['482993']);
     });
 
-    testWidgets('fewer than 4 digits is not submitted', (tester) async {
+    testWidgets('fewer than 6 digits is not submitted', (tester) async {
       final submitted = await pumpPad(tester);
-      await tapKeys(tester, '482');
+      await tapKeys(tester, '48291');
       await tester.tap(find.byKey(const Key('pin-key-ok')));
       expect(submitted, isEmpty);
     });
@@ -65,11 +65,13 @@ void main() {
         LogicalKeyboardKey.digit5,
         LogicalKeyboardKey.digit9,
         LogicalKeyboardKey.digit2,
+        LogicalKeyboardKey.digit6,
+        LogicalKeyboardKey.digit0,
       ]) {
         await tester.sendKeyEvent(key);
       }
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      expect(submitted, ['1592']);
+      expect(submitted, ['159260']);
     });
   });
 

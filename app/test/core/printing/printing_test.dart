@@ -63,6 +63,17 @@ void main() {
     ));
     expect(PrinterSetting.parseNetworkAddress('printer kasir'), isNull);
     expect(PrinterSetting.parseNetworkAddress('10.0.0.5:70000'), isNull);
+    expect(PrinterSetting.parseNetworkAddress('192.168.1.50:22'), isNull);
+    expect(PrinterSetting.parseNetworkAddress('192.168.1.50:6379'), isNull);
+    expect(PrinterSetting.parseNetworkAddress('192.168.1.50:9110'), isNull);
+    expect(PrinterSetting.parseNetworkAddress('192.168.1.50:9109'), (
+      '192.168.1.50',
+      9109,
+    ));
+    expect(
+      PrinterSetting.parseNetworkAddress('127.0.0.1:41234', allowAnyPort: true),
+      ('127.0.0.1', 41234),
+    );
     expect(PrinterSetting.parseNetworkAddress(''), isNull);
   });
 
@@ -216,7 +227,9 @@ void main() {
           '${q.entity}.${q.action}',
       ];
 
-      await printing.shared(
+      await printing.output(
+        channel: 'pdf',
+        send: (copy) async => !copy,
         order: await order(),
         staff: cashier,
         storeId: store,
@@ -224,7 +237,9 @@ void main() {
       expect((await order()).printedAt, isNotNull);
       expect(await kinds(), ['order.mark_printed']);
 
-      await printing.shared(
+      await printing.output(
+        channel: 'pdf',
+        send: (copy) async => copy,
         order: await order(),
         staff: cashier,
         storeId: store,

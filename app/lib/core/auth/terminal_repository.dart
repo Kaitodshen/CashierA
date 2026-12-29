@@ -22,6 +22,10 @@ class TerminalRepository {
   static const _lastDeviceCursor = 'last_device';
   static const _lastStoreCursor = 'last_store';
 
+  /// Bounded retention for archived cross-store recovery items (MED-14).
+  static const maxRecoveryAge = Duration(days: 30);
+  static const maxRecoveryRows = 500;
+
   /// The device and store this till was last paired as, also after [unpair].
   Future<({String? deviceId, String? storeId})> lastPairing() async {
     final device = await _db.select(_db.localDevice).getSingleOrNull();
@@ -147,7 +151,7 @@ class TerminalRepository {
           .watch()
           .map((rows) => rows.map(StaffMember.fromRow).toList());
 
-  // Keep a recovery copy when a different store takes over this till.
+  // Keep a bounded recovery copy when a different store takes over this till.
   Future<void> _archiveOutstanding(String? deviceId, String? storeId) async {
     await _db.customStatement('''
       CREATE TABLE IF NOT EXISTS sync_recovery (
@@ -163,6 +167,26 @@ class TerminalRepository {
       WHERE q.status <> 'DONE' ''',
       [deviceId, storeId],
     );
+    final cutoff = clock.now().subtract(maxRecoveryAge).millisecondsSinceEpoch;
+    await _db.customStatement(
+      'DELETE FROM sync_recovery WHERE created_at < ?',
+      [cutoff],
+    );
+    await _db.customStatement(
+      '''
+      DELETE FROM sync_recovery
+      WHERE client_uuid NOT IN (
+        SELECT client_uuid FROM sync_recovery
+        ORDER BY created_at DESC
+        LIMIT ?
+      )''',
+      [maxRecoveryRows],
+    );
+  }
+
+  /// Purges all archived cross-store recovery rows (e.g. on hardware transfer).
+  Future<void> clearSyncRecovery() async {
+    await _db.customStatement('DROP TABLE IF EXISTS sync_recovery');
   }
 
   /// Forgets the store but keeps the till's own work, so nothing unsent is

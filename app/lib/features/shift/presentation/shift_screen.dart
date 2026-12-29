@@ -19,6 +19,7 @@ import 'package:cashiera/features/shift/presentation/shift_providers.dart';
 import 'package:cashiera/features/shift/presentation/shift_widgets.dart';
 import 'package:cashiera_core/cashiera_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -91,6 +92,7 @@ class _CashMovementDialogState extends State<_CashMovementDialog> {
                 TextFormField(
                   key: const Key('cash-reason'),
                   controller: _reason,
+                  inputFormatters: [LengthLimitingTextInputFormatter(250)],
                   decoration: InputDecoration(
                     labelText: l10n.shiftMovementReason,
                   ),
@@ -146,6 +148,7 @@ class _ShiftScreenState extends ConsumerState<ShiftScreen> {
         approver = await showApprovalDialog(
           context,
           permission: 'pos.open_drawer',
+          extraPermissions: const {'shift.cash_movement'},
           reason: l10n.cashMovementApproval(
             isIn ? l10n.shiftCashIn : l10n.shiftCashOut,
             amount.format(),

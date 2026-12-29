@@ -81,4 +81,21 @@ void main() {
     expect(session.current, AppMode.signedOut);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('inactive lifecycle state covers sensitive screen content', (
+    tester,
+  ) async {
+    await mount(tester, AppMode.terminalUnlocked);
+    final cover = find.byWidgetPredicate(
+      (w) => w is ColoredBox && w.color == Colors.white,
+    );
+    expect(cover, findsNothing);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(cover, findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(cover, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

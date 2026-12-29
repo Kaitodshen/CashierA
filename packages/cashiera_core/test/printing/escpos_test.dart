@@ -200,4 +200,12 @@ void main() {
   test('the drawer alone can be kicked without paper', () {
     expect(EscPosEncoder.drawerKick(), [esc, 0x40, esc, 0x70, 0, 25, 250]);
   });
+
+  test('rejects documents exceeding maxReceiptBytes', () {
+    final huge = ReceiptDocument([
+      for (var i = 0; i < 3000; i++)
+        const PrintText('123456789012345678901234567890'),
+    ]);
+    expect(() => const EscPosEncoder(32).encode(huge), throwsArgumentError);
+  });
 }

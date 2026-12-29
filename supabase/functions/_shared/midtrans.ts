@@ -42,14 +42,14 @@ export async function sha512Hex(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** sha512(order_id + status_code + gross_amount + server_key), lowercase hex. */
+/** The dashboard Signature Secret Key verifies notifications independently of API access. */
 export function signatureKey(
   orderId: string,
   statusCode: string,
   grossAmount: string,
-  serverKey: string,
+  signatureSecret: string,
 ): Promise<string> {
-  return sha512Hex(orderId + statusCode + grossAmount + serverKey);
+  return sha512Hex(orderId + statusCode + grossAmount + signatureSecret);
 }
 
 function sameText(a: string, b: string): boolean {
@@ -61,9 +61,9 @@ function sameText(a: string, b: string): boolean {
 
 export async function verifyNotification(
   n: unknown,
-  serverKey: string,
+  signatureSecret: string,
 ): Promise<boolean> {
-  if (!serverKey || n == null || typeof n !== 'object' || Array.isArray(n)) return false;
+  if (!signatureSecret || n == null || typeof n !== 'object' || Array.isArray(n)) return false;
   const rec = n as Record<string, unknown>;
   if (
     typeof rec.order_id !== 'string' || !rec.order_id ||
@@ -73,17 +73,15 @@ export async function verifyNotification(
   ) {
     return false;
   }
-  const expected = await signatureKey(rec.order_id, rec.status_code, rec.gross_amount, serverKey);
+  const expected = await signatureKey(rec.order_id, rec.status_code, rec.gross_amount, signatureSecret);
   return sameText(expected, rec.signature_key.toLowerCase());
 }
 
-/** Midtrans transaction_status (and fraud_status for capture) → our status. */
+/** QRIS only. A card authorization or capture cannot settle a QR bill. */
 export function mapStatus(transactionStatus: string, fraudStatus?: string): ChargeStatus {
   switch (transactionStatus) {
     case 'settlement':
-      return 'paid';
-    case 'capture':
-      return fraudStatus === 'challenge' ? 'pending' : fraudStatus === 'deny' ? 'failed' : 'paid';
+      return fraudStatus === 'accept' ? 'paid' : 'pending';
     case 'pending':
     case 'authorize':
       return 'pending';
@@ -101,16 +99,16 @@ export function mapStatus(transactionStatus: string, fraudStatus?: string): Char
 
 /** "10000.00" → 10000; blank, non-positive, or fractional values are refused (rupiah are whole). */
 export function grossToRupiah(gross: string | number): number {
-  if (typeof gross === 'string' && gross.trim() === '') {
-    throw new GatewayError('invalid_amount', `not a positive whole rupiah amount: ${gross}`);
+  if (typeof gross === 'string' && !/^[0-9]+(?:\.0{1,2})?$/.test(gross)) {
+    throw new GatewayError('invalid_amount', 'expected a positive whole rupiah amount');
   }
   const value = typeof gross === 'number'
     ? gross
     : typeof gross === 'string'
     ? Number(gross.trim())
     : Number.NaN;
-  if (!Number.isFinite(value) || !Number.isInteger(value) || value <= 0) {
-    throw new GatewayError('invalid_amount', `not a positive whole rupiah amount: ${gross}`);
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new GatewayError('invalid_amount', 'expected a positive whole rupiah amount');
   }
   return value;
 }
@@ -143,8 +141,8 @@ export type ChargeInput = {
 
 /** POST /v2/charge body. The charge id is Midtrans's order_id. */
 export function chargeRequest(input: ChargeInput): Record<string, unknown> {
-  if (!Number.isInteger(input.amount) || input.amount <= 0) {
-    throw new GatewayError('invalid_amount', `amount must be a positive whole number: ${input.amount}`);
+  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) {
+    throw new GatewayError('invalid_amount', 'amount must be a positive whole number');
   }
   const expiry = typeof input.expiryMinutes === 'number' && Number.isInteger(input.expiryMinutes) && input.expiryMinutes > 0
     ? input.expiryMinutes
@@ -163,8 +161,7 @@ export function parseCharge(json: Record<string, unknown>): ParsedCharge {
   const code = String(json.status_code ?? '');
   if (code !== '201' && code !== '200') {
     throw new GatewayError(
-      `midtrans_${code || 'error'}`,
-      String(json.status_message ?? 'charge refused'),
+      'gateway_upstream', code === '406' ? 'duplicate order id' : 'charge refused',
     );
   }
   const qr = typeof json.qr_string === 'string' ? json.qr_string.trim() : '';

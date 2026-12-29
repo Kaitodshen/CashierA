@@ -40,6 +40,7 @@ import 'package:cashiera/features/sell/presentation/orders_screen.dart';
 import 'package:cashiera/features/sell/presentation/payment_screen.dart';
 import 'package:cashiera/features/sell/presentation/receipt_screen.dart';
 import 'package:cashiera/features/sell/presentation/refund_screen.dart';
+import 'package:cashiera/features/sell/presentation/sell_providers.dart';
 import 'package:cashiera/features/sell/presentation/sell_screen.dart';
 import 'package:cashiera/features/shift/presentation/close_shift_screen.dart';
 import 'package:cashiera/features/shift/presentation/shift_report_screen.dart';
@@ -56,6 +57,32 @@ part 'router.g.dart';
 
 @Riverpod(keepAlive: true)
 GoRouter router(Ref ref) {
+  final pendingCheckout = ValueNotifier<bool>(false);
+  ref
+    ..listen(
+      cartControllerProvider,
+      (_, next) => pendingCheckout.value = next.pendingQris != null,
+      fireImmediately: true,
+    )
+    ..onDispose(pendingCheckout.dispose);
+  return createAppRouter(
+    ref,
+    checkoutInProgress: () =>
+        ref.read(cartControllerProvider).pendingQris != null,
+    extraRefresh: pendingCheckout,
+  );
+}
+
+/// Allow an isolated test host to exercise the terminal with its own checkout.
+/// The normal entry point always uses the platform and session guards above.
+GoRouter createAppRouter(
+  Ref ref, {
+  bool webBackOffice = kIsWeb,
+  GoRouterWidgetBuilder? checkout,
+  ShellRouteBuilder? terminalBuilder,
+  bool Function()? checkoutInProgress,
+  Listenable? extraRefresh,
+}) {
   final session = ValueNotifier<SessionState>(
     const SessionState(AppMode.starting),
   );
@@ -69,17 +96,26 @@ GoRouter router(Ref ref) {
     }, fireImmediately: true)
     ..onDispose(session.dispose);
 
+  final refresh = extraRefresh == null
+      ? session
+      : Listenable.merge([session, extraRefresh]);
+
   final router = GoRouter(
     initialLocation: AppRoutes.splash,
-    refreshListenable: session,
+    refreshListenable: refresh,
     redirect: (_, state) {
       final current = session.value;
       final path = state.matchedLocation;
-      final redirect = redirectFor(current.mode, path, isWeb: kIsWeb);
-      if (current.mode == AppMode.terminalUnlocked && !kIsWeb) {
+      final redirect = redirectFor(current.mode, path, isWeb: webBackOffice);
+      if (current.mode == AppMode.terminalUnlocked && !webBackOffice) {
         final staff = current.staff;
         if (staff == null) {
           return path == AppRoutes.lock ? null : AppRoutes.lock;
+        }
+        if (path != AppRoutes.pay &&
+            canOpenTerminal(staff, AppRoutes.pay) &&
+            (checkoutInProgress?.call() ?? false)) {
+          return AppRoutes.pay;
         }
         if (redirect != null || !canOpenTerminal(staff, path)) {
           final home = terminalLanding(staff);
@@ -107,7 +143,8 @@ GoRouter router(Ref ref) {
       // The old home cards are gone: the terminal lands on Register.
       GoRoute(path: AppRoutes.pos, redirect: (_, _) => AppRoutes.sell),
       ShellRoute(
-        builder: (_, _, child) => TerminalShell(child: child),
+        builder:
+            terminalBuilder ?? (_, _, child) => TerminalShell(child: child),
         routes: [
           GoRoute(
             path: AppRoutes.catalog,
@@ -120,13 +157,15 @@ GoRouter router(Ref ref) {
           GoRoute(path: AppRoutes.sell, builder: (_, _) => const SellScreen()),
           GoRoute(
             path: AppRoutes.pay,
-            builder: (_, state) => PaymentScreen(
-              key: ValueKey(state.uri.toString()),
-              initialMethodId: state.uri.queryParameters['method'],
-              initialAmount: int.tryParse(
-                state.uri.queryParameters['amount'] ?? '',
-              ),
-            ),
+            builder:
+                checkout ??
+                (_, state) => PaymentScreen(
+                  key: ValueKey(state.uri.toString()),
+                  initialMethodId: state.uri.queryParameters['method'],
+                  initialAmount: int.tryParse(
+                    state.uri.queryParameters['amount'] ?? '',
+                  ),
+                ),
           ),
           GoRoute(
             path: AppRoutes.orders,

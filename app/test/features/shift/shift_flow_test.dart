@@ -115,8 +115,9 @@ void main() {
     await tapKey(tester, 'pay-quick-1');
     await tapKey(tester, 'pay-finish');
 
-    expect(printer.sent, hasLength(1));
-    expect(_hasPulse(printer.sent.single), isTrue);
+    expect(printer.sent, hasLength(2));
+    expect(_hasPulse(printer.sent.first), isTrue);
+    expect(_hasPulse(printer.sent.last), isFalse);
     expect(printer.text, contains('Mie Goreng Instan Original'));
     expect(printer.text, contains('PST-T1-'));
     expect(await queueKinds(db), [
@@ -129,12 +130,47 @@ void main() {
     // A reprint is a copy and is audited.
     await waitForToasts(tester);
     await tapKey(tester, 'receipt-print');
-    expect(printer.sent, hasLength(2));
+    expect(printer.sent, hasLength(3));
     expect(printer.text, contains('SALINAN'));
     expect(_hasPulse(printer.sent.last), isFalse);
     expect((await queueKinds(db)).last, 'audit.log');
     expect((await lastQueued(db, 'audit.log'))['action'], 'receipt.reprinted');
 
+    await waitForToasts(tester);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a lost response stays visible after revisiting the receipt', (
+    tester,
+  ) async {
+    final printer = FakePrinterTransport()
+      ..fail = const PrinterException('send_failed');
+    final (db, container) = await openTill(
+      tester,
+      const Size(1280, 1000),
+      printer: printer,
+    );
+    await _usePrinter(container, autoPrint: true);
+    await tapKey(tester, 'sell-item-MIE-GRG-ORI');
+    await tapKey(tester, 'sell-pay');
+    await tapKey(tester, 'pay-method-cash');
+    await tapKey(tester, 'pay-quick-0');
+    await tapKey(tester, 'pay-finish');
+    await waitForToasts(tester);
+    final row = await db.select(db.localOrders).getSingle();
+    expect(find.byKey(const Key('printer-warning')), findsOneWidget);
+    printer.fail = null;
+    await go(tester, container, AppRoutes.sell);
+    await go(tester, container, AppRoutes.receipt(row.id, justSold: true));
+    expect(printer.sent, isEmpty);
+    await tapKey(tester, 'receipt-print');
+    expect(printer.sent, isEmpty);
+    await tapKey(tester, 'receipt-checked-copy');
+    expect(printer.sent, hasLength(1));
+    expect(_hasPulse(printer.sent.single), isFalse);
+    expect(printer.text, contains('SALINAN'));
+    expect((await lastQueued(db, 'audit.log'))['action'], 'receipt.reprinted');
+    expect((await db.select(db.localOrders).getSingle()).id, row.id);
     await waitForToasts(tester);
     await tester.pumpWidget(const SizedBox());
   });
@@ -358,6 +394,8 @@ void main() {
     await tapKey(tester, 'printer-drawer');
     await tester.ensureVisible(find.byKey(const Key('printer-save')));
     await tapKey(tester, 'printer-save');
+    expect(await container.read(printerRepositoryProvider).current(), isNull);
+    await approveAs(tester, manager);
     final saved = await container.read(printerRepositoryProvider).current();
     expect(saved!.connection, PrinterConnection.ble);
     expect(saved.address, '66:22:B0:11:22:33');

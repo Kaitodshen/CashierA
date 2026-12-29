@@ -18,7 +18,17 @@ KEEP_DAYS="${KEEP_DAYS:-30}"
 
 command -v sha256sum >/dev/null
 [[ "$KEEP_DAYS" =~ ^[0-9]+$ ]] || { echo "invalid retention" >&2; exit 2; }
+unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS PGPASSFILE
+
+# Require URI syntax (reject libpq key=value strings that could leak passwords in argv).
+uri_re='^postgres(ql)?://'
+if [[ ! "$SUPABASE_DB_URL" =~ $uri_re ]]; then
+  echo "refusing: SUPABASE_DB_URL must use postgresql:// URI syntax" >&2
+  exit 2
+fi
+
 mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
 stamp="$(date -u +%Y%m%d-%H%M%S)"
 file="$BACKUP_DIR/cashiera-$stamp.dump"
 trap 'rm -f "$file.partial"' EXIT
@@ -42,6 +52,66 @@ if [[ "$SUPABASE_DB_URL" =~ ^([a-zA-Z][a-zA-Z0-9+.-]*://)([^/@:]+):([^/@]*)@(.+)
   decoded_pass+="$s"
   export PGPASSWORD="$decoded_pass"
   SCRUBBED_DB_URL="${scheme}${user}@${rest}"
+fi
+
+# Extract authority host (stripping optional user@ and :port/path?query) to detect loopback.
+authority="${SCRUBBED_DB_URL#*://}"
+authority="${authority%%/*}"
+authority="${authority%%\?*}"
+authority="${authority##*@}"
+if [[ "$authority" =~ ^\[::1\](:[0-9]+)?$ ]]; then
+  db_host="[::1]"
+else
+  db_host="${authority%%:*}"
+fi
+is_loopback=0
+case "$db_host" in
+  localhost|127.0.0.1|"[::1]") is_loopback=1 ;;
+esac
+
+# Validate every query parameter (handles duplicate keys & mixed case on Bash 3.2+).
+url_sslmode=""
+if [[ "$SCRUBBED_DB_URL" == *\?* ]]; then
+  query="${SCRUBBED_DB_URL#*\?}"
+  IFS='&' read -r -a qparams <<< "$query"
+  for kv in "${qparams[@]}"; do
+    [[ -n "$kv" ]] || continue
+    k="${kv%%=*}"
+    v="${kv#*=}"
+    case "$k" in
+      [Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Hh][Oo][Ss][Tt]|[Hh][Oo][Ss][Tt][Aa][Dd][Dd][Rr])
+        echo "refusing: disallowed query parameter in SUPABASE_DB_URL: $k" >&2
+        exit 2
+        ;;
+      [Ss][Ss][Ll][Mm][Oo][Dd][Ee])
+        url_sslmode="$v"
+        if [[ "$is_loopback" -eq 0 ]]; then
+          case "$v" in
+            require|verify-ca|verify-full) ;;
+            *)
+              echo "refusing: remote backup requires TLS (sslmode require, verify-ca, or verify-full)" >&2
+              exit 2
+              ;;
+          esac
+        fi
+        ;;
+    esac
+  done
+fi
+
+# Enforce TLS on non-loopback hosts (defaulting to verify-full). Loopback hosts
+# remain allowed without TLS so local test clusters (tools/backup/test.sh) work.
+if [[ "$is_loopback" -eq 0 ]] && [[ -z "$url_sslmode" ]]; then
+  effective_sslmode="${PGSSLMODE:-verify-full}"
+  case "$effective_sslmode" in
+    require|verify-ca|verify-full)
+      export PGSSLMODE="$effective_sslmode"
+      ;;
+    *)
+      echo "refusing: remote backup requires TLS (sslmode require, verify-ca, or verify-full)" >&2
+      exit 2
+      ;;
+  esac
 fi
 
 # A single snapshot includes functions, types and both sign-in tables.
@@ -78,5 +148,5 @@ fi
 mv "$file.partial" "$file"
 (cd "$BACKUP_DIR" && sha256sum "$(basename "$file")" > "$(basename "$file").sha256")
 
-find "$BACKUP_DIR" -name 'cashiera-*.dump*' -type f -mtime +"$KEEP_DAYS" -delete
+find "$BACKUP_DIR" -maxdepth 1 -name 'cashiera-*.dump*' -type f -mtime +"$KEEP_DAYS" -delete
 echo "backup ok: $file ($(du -h "$file" | cut -f1))"

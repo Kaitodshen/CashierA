@@ -34,3 +34,12 @@ app/config/*.json
 # Backups (Phase 9) are never committed.
 backups/
 *.dump
+
+# Signing keys, mobile packages, Desk config, and local agent overrides.
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+*.ipa
+desk.json
+.claude/settings.local.json

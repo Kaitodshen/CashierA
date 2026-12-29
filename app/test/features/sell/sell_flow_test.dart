@@ -34,6 +34,31 @@ const _sampleItem = CatalogItem(
 );
 
 void main() {
+  testWidgets('scanner preserves leading zeros and ignores unknown codes', (
+    tester,
+  ) async {
+    final (db, container) = await openTill(tester, const Size(1280, 900));
+    await db.customStatement(
+      "UPDATE product_variants SET barcode='001234' WHERE sku='MIE-GRG-ORI'",
+    );
+    Future<void> scan(String value) async {
+      await tester.enterText(find.byKey(const Key('sell-search')), value);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    await scan('1234');
+    expect(container.read(cartControllerProvider).isEmpty, isTrue);
+    await waitForToasts(tester);
+    await scan('001234');
+    await scan('001234');
+    expect(
+      container.read(cartControllerProvider).lines.single.quantity,
+      const Qty(2000),
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a full cash sale works offline, from shift to receipt', (
     tester,
   ) async {

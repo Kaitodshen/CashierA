@@ -109,6 +109,17 @@ class KasbonService {
     }
     final ref = reference?.trim().isEmpty ?? true ? null : reference!.trim();
     return await _db.transaction(() async {
+      final shiftId = ctx.shiftId;
+      if (shiftId != null) {
+        final shift = await (_db.select(
+          _db.localShifts,
+        )..where((s) => s.id.equals(shiftId))).getSingleOrNull();
+        if (shift == null ||
+            shift.status != 'open' ||
+            shift.storeId != ctx.config.storeId) {
+          throw const PosStateException('shift_closed');
+        }
+      }
       final plan = allocateRepayment(await debts(customerId), amount);
       if (plan.problem != null) throw RepaymentRejected(plan.problem!);
       final now = clock.now();

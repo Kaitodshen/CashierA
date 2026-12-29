@@ -18,6 +18,7 @@ import 'package:cashiera/features/sell/presentation/sell_dialogs.dart';
 import 'package:cashiera/features/sell/presentation/sell_providers.dart';
 import 'package:cashiera_core/cashiera_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -153,6 +154,7 @@ class _CartPanelState extends ConsumerState<CartPanel> {
           title: l10n.sellNote,
           label: l10n.sellNote,
           initial: line.note ?? '',
+          maxLength: 120,
         );
         if (note != null) controller.setLineNote(line.id, note);
       case 'remove':
@@ -188,6 +190,7 @@ class _CartPanelState extends ConsumerState<CartPanel> {
       title: l10n.voucherTitle,
       label: l10n.voucherCode,
       minLength: 3,
+      maxLength: 64,
       tooShort: l10n.voucherCodeShort,
       upperCase: true,
     );
@@ -790,6 +793,9 @@ class _CartPanelState extends ConsumerState<CartPanel> {
                             key: ValueKey('sell-note-${cart.orderId}'),
                             initialValue: cart.note,
                             autofocus: _noteOpen,
+                            inputFormatters: [
+                              LengthLimitingTextInputFormatter(250),
+                            ],
                             onChanged: controller.setNote,
                             decoration: InputDecoration(
                               isDense: true,

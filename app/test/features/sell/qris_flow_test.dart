@@ -53,6 +53,18 @@ class _LostResponseGateway extends MockGateway {
   }
 }
 
+class _SilentGateway extends MockGateway {
+  bool mismatch = true;
+
+  @override
+  Future<QrisCharge> refresh(String chargeId) async => QrisCharge(
+    id: mismatch ? 'another-attempt' : chargeId,
+    state: ChargeState.paid,
+    amount: requests.single.amount,
+    providerRef: 'verified-reference',
+  );
+}
+
 class _PendingCancelGateway extends MockGateway {
   @override
   Future<QrisCharge> cancel(String chargeId) async => QrisCharge(
@@ -63,6 +75,34 @@ class _PendingCancelGateway extends MockGateway {
 }
 
 void main() {
+  testWidgets(
+    'status lookup ignores a different bill and recovers a missed notification',
+    (tester) async {
+      final gateway = _SilentGateway();
+      final (db, container) = await openTill(
+        tester,
+        const Size(1280, 900),
+        overrides: [paymentGatewayProvider.overrideWithValue(gateway)],
+      );
+      await addDynamicQris(db);
+      await tester.pumpAndSettle();
+      await startQris(tester);
+      await tapKey(tester, 'qris-refresh');
+      expect(container.read(cartControllerProvider).gatewayTenders, isEmpty);
+      expect(find.byKey(const Key('qris-code')), findsOneWidget);
+      gateway.mismatch = false;
+      await tapKey(tester, 'qris-refresh');
+      final payment = container
+          .read(cartControllerProvider)
+          .gatewayTenders
+          .single;
+      expect(payment.id, gateway.requests.single.chargeId);
+      expect(payment.providerRef, 'verified-reference');
+      await waitForToasts(tester);
+      await finish(tester);
+    },
+  );
+
   testWidgets('retry recovers a paid QR after a lost create response', (
     tester,
   ) async {
@@ -238,34 +278,36 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets(
-    'pressing Enter on dynamic QRIS opens gateway, not local tender',
-    (tester) async {
-      final gateway = MockGateway();
-      final (db, _) = await openTill(
-        tester,
-        const Size(1280, 900),
-        overrides: [paymentGatewayProvider.overrideWithValue(gateway)],
-      );
-      await addDynamicQris(db);
-      await tester.pumpAndSettle();
+  testWidgets('scanner Enter cannot start a QR or add a local tender', (
+    tester,
+  ) async {
+    final gateway = MockGateway();
+    final (db, _) = await openTill(
+      tester,
+      const Size(1280, 900),
+      overrides: [paymentGatewayProvider.overrideWithValue(gateway)],
+    );
+    await addDynamicQris(db);
+    await tester.pumpAndSettle();
 
-      await tapKey(tester, 'sell-item-MIE-GRG-ORI');
-      await tapKey(tester, 'sell-pay');
-      await tapKey(tester, 'pay-method-qris_dynamic');
-      await tester.showKeyboard(find.byKey(const Key('pay-amount')));
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
+    await tapKey(tester, 'sell-item-MIE-GRG-ORI');
+    await tapKey(tester, 'sell-pay');
+    await tapKey(tester, 'pay-method-qris_dynamic');
+    await tester.showKeyboard(find.byKey(const Key('pay-amount')));
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(gateway.requests, isEmpty);
+    expect(find.byKey(const Key('tender-0')), findsNothing);
+    await tapKey(tester, 'pay-qris-create');
 
-      expect(find.byKey(const Key('qris-code')), findsOneWidget);
-      expect(gateway.requests, hasLength(1));
-      expect(find.byKey(const Key('tender-0')), findsNothing);
+    expect(find.byKey(const Key('qris-code')), findsOneWidget);
+    expect(gateway.requests, hasLength(1));
+    expect(find.byKey(const Key('tender-0')), findsNothing);
 
-      await tapKey(tester, 'qris-cancel');
-      await waitForToasts(tester);
-      await tester.pumpWidget(const SizedBox());
-    },
-  );
+    await tapKey(tester, 'qris-cancel');
+    await waitForToasts(tester);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('dynamic QRIS rejects overpayment above remaining due', (
     tester,

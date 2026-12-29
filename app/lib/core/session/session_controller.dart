@@ -170,6 +170,7 @@ class SessionController extends _$SessionController {
   void unlock(StaffMember staff) {
     final current = _current;
     if (current == null || !isTerminalMode(current.mode)) return;
+    if (terminalLanding(staff) == AppRoutes.lock) return;
     state = AsyncData(
       SessionState(
         AppMode.terminalUnlocked,

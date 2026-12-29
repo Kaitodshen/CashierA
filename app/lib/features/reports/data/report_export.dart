@@ -72,16 +72,18 @@ Uint8List buildReportXlsx(ReportTable t) {
   final sheetName = excel.getDefaultSheet() ?? 'Sheet1';
   final sheet = excel[sheetName];
   CellValue value(ReportCell c) => switch (c) {
-    TextCell(:final text) => TextCellValue(text),
+    TextCell(:final text) => TextCellValue(neutralizeSpreadsheetFormula(text)),
     MoneyCell(:final value) => IntCellValue(value.rupiah),
     QtyCell(:final value) => DoubleCellValue(value.milli / 1000),
     CountCell(:final value) => IntCellValue(value),
   };
   sheet
-    ..appendRow([TextCellValue(t.title)])
-    ..appendRow([TextCellValue(t.subtitle)])
+    ..appendRow([TextCellValue(neutralizeSpreadsheetFormula(t.title))])
+    ..appendRow([TextCellValue(neutralizeSpreadsheetFormula(t.subtitle))])
     ..appendRow([TextCellValue('')])
-    ..appendRow([for (final c in t.columns) TextCellValue(c)]);
+    ..appendRow([
+      for (final c in t.columns) TextCellValue(neutralizeSpreadsheetFormula(c)),
+    ]);
   for (final row in t.rows) {
     sheet.appendRow([for (final c in row) value(c)]);
   }

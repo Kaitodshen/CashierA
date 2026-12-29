@@ -337,6 +337,25 @@ void main() {
     expect((rows.last[2]!.value! as IntCellValue).value, 75500);
   });
 
+  test('Excel report export neutralizes spreadsheet formula prefixes', () {
+    const table = ReportTable(
+      title: '=HYPERLINK("http://evil")',
+      subtitle: ' +SUM(A1)',
+      columns: ['Produk', 'Total'],
+      rows: [
+        [TextCell('=CMD()'), MoneyCell(Money(5000))],
+      ],
+    );
+    final xlsx = Excel.decodeBytes(buildReportXlsx(table));
+    final rows = xlsx.tables.values.first.rows;
+    expect(
+      (rows[0][0]!.value! as TextCellValue).value.text,
+      '\'=HYPERLINK("http://evil")',
+    );
+    expect((rows[1][0]!.value! as TextCellValue).value.text, "' +SUM(A1)");
+    expect((rows[4][0]!.value! as TextCellValue).value.text, "'=CMD()");
+  });
+
   test('the PDF builds, wide tables included', () async {
     final products = productsTable(
       l10n,

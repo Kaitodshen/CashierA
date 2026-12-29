@@ -40,10 +40,22 @@ typedef PinHashCheck = Future<bool> Function(String pin, String hash);
 /// roster. Same lockout rule as `verify_employee_pin`: 5 wrong tries lock that
 /// person for 5 minutes.
 class PinVerifier {
-  new(this._db, {PinHashCheck? check, this.maxRosterAge})
-    : _check = check ?? bcryptCheck;
+  new(
+    this._db, {
+    PinHashCheck? check,
+    this.maxRosterAge,
+    Duration Function()? monotonicNow,
+    this.enforceMonotonicLock = true,
+  }) : _check = check ?? bcryptCheck,
+       _monotonicNow = monotonicNow ?? _defaultMonotonicNow;
 
   final Duration? maxRosterAge;
+  final bool enforceMonotonicLock;
+  final Duration Function() _monotonicNow;
+
+  static final Stopwatch _processClock = Stopwatch()..start();
+  static Duration _defaultMonotonicNow() => _processClock.elapsed;
+
   static const maxAttempts = 5;
   static const lockDuration = Duration(minutes: 5);
 
@@ -51,11 +63,20 @@ class PinVerifier {
   /// race past [maxAttempts].
   static final Expando<Map<String, Future<void>>> _dbLocks = Expando();
 
+  /// Per-(database, employeeId) monotonic lockout deadlines so moving the OS
+  /// wall clock forward cannot clear an active lockout in-process.
+  static final Expando<Map<String, ({Duration until, DateTime wallUntil})>>
+  _dbMonotonicLocks = Expando();
+
   final AppDatabase _db;
   final PinHashCheck _check;
 
   Map<String, Future<void>> get _locks =>
       _dbLocks[_db] ??= <String, Future<void>>{};
+
+  Map<String, ({Duration until, DateTime wallUntil})> get _monoLocks =>
+      _dbMonotonicLocks[_db] ??=
+          <String, ({Duration until, DateTime wallUntil})>{};
 
   /// bcrypt is deliberately slow; run it off the UI thread.
   static Future<bool> bcryptCheck(String pin, String hash) =>
@@ -91,15 +112,38 @@ class PinVerifier {
     }
 
     final now = clock.now();
+    final monoNow = _monotonicNow();
     if (maxRosterAge case final max?) {
       final age = now.difference(staff.syncedAt);
       if (age.isNegative || age >= max) return const PinExpired();
+    }
+    final monoLocks = _monoLocks;
+    if (enforceMonotonicLock) {
+      final monoLock = monoLocks[employeeId];
+      if (monoLock != null) {
+        if (monoNow < monoLock.until) {
+          final remaining = monoLock.until - monoNow;
+          final until = now.add(remaining);
+          return PinLocked(
+            until.isAfter(monoLock.wallUntil) ? until : monoLock.wallUntil,
+          );
+        }
+        monoLocks.remove(employeeId);
+      }
     }
     final attempts = await (_db.select(
       _db.pinAttempts,
     )..where((a) => a.employeeId.equals(employeeId))).getSingleOrNull();
     final lockedUntil = attempts?.lockedUntil;
     if (lockedUntil != null && lockedUntil.isAfter(now)) {
+      if (enforceMonotonicLock) {
+        final rem = lockedUntil.difference(now);
+        final bounded = rem > lockDuration ? lockDuration : rem;
+        monoLocks.putIfAbsent(
+          employeeId,
+          () => (until: monoNow + bounded, wallUntil: lockedUntil),
+        );
+      }
       return PinLocked(lockedUntil);
     }
 
@@ -123,6 +167,7 @@ class PinVerifier {
         await (_db.delete(
           _db.pinAttempts,
         )..where((a) => a.employeeId.equals(employeeId))).go();
+        monoLocks.remove(employeeId);
         return PinOk(StaffMember.fromRow(latest));
       }
 
@@ -139,6 +184,12 @@ class PinVerifier {
               lockedUntil: Value(lock),
             ),
           );
+      if (lock != null && enforceMonotonicLock) {
+        monoLocks[employeeId] = (
+          until: _monotonicNow() + lockDuration,
+          wallUntil: lock,
+        );
+      }
       return lock != null ? PinLocked(lock) : PinMismatch(maxAttempts - failed);
     });
   }

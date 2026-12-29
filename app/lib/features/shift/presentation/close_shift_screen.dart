@@ -258,6 +258,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
           TextField(
             key: const Key('close-note'),
             controller: _note,
+            inputFormatters: [LengthLimitingTextInputFormatter(250)],
             decoration: InputDecoration(
               labelText: l10n.closeNote,
               helperText: difference != null && difference.rupiah != 0

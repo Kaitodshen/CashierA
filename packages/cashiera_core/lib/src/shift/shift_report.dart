@@ -6,6 +6,45 @@ import 'package:meta/meta.dart';
 /// X = snapshot of an open shift, Z = the closing report.
 enum ShiftReportKind { x, z }
 
+/// Digital money booked during one shift, grouped by tender type. A
+/// refund/void is an obligation until it appears on a provider statement.
+@immutable
+class ShiftPayout {
+  const new({
+    required this.sales,
+    required this.repayments,
+    required this.voids,
+    required this.refunds,
+  });
+  final Money sales;
+  final Money repayments;
+  final Money voids;
+  final Money refunds;
+
+  Money get received => sales + repayments;
+  Money get returnsDue => voids + refunds;
+  Money get netBeforeFees => received - returnsDue;
+
+  /// The caller supplies figures for the same set of payments. Preserve
+  /// missing amounts rather than treating an unknown deposit as zero.
+  ({Money? remainingReturns, Money? expected, Money? difference}) compare({
+    required Money? returned,
+    required Money? fees,
+    required Money? deposited,
+  }) {
+    final expected = returned == null || fees == null
+        ? null
+        : received - returned - fees;
+    return (
+      remainingReturns: returned == null ? null : returnsDue - returned,
+      expected: expected,
+      difference: deposited == null || expected == null
+          ? null
+          : deposited - expected,
+    );
+  }
+}
+
 /// The cash a drawer should hold, with the same terms as the server's
 /// `app.shift_expected_cash`.
 @immutable
@@ -361,6 +400,7 @@ class ShiftReport {
     required this.kasbon,
     required this.cash,
     required this.topItems,
+    this.payouts,
     this.closedAt,
     this.deviceCode,
     this.openedByName,
@@ -470,6 +510,7 @@ class ShiftReport {
     required Map<String, PaymentMethodInfo> methods,
     Money kasbonRepaid = Money.zero,
     Money kasbonCash = Money.zero,
+    Map<String, Money> repaymentsByType = const {},
     int topItemCount = 10,
   }) {
     final id = shift.id;
@@ -509,12 +550,27 @@ class ShiftReport {
       for (final c in movements)
         if (c.shiftId == id) c,
     ];
-    Money cashOf(Iterable<ShiftOrder> os) => sum(
+    Money paidBy(Iterable<ShiftOrder> os, String type) => sum(
       os
           .expand((o) => o.payments)
-          .where((p) => p.methodType == 'cash')
+          .where((p) => p.methodType == type)
           .map((p) => p.amount),
     );
+    // The original receipt stays in its sale shift. The reversal belongs
+    // to the shift in which staff actually voided it.
+    final booked = orders
+        .where(
+          (o) =>
+              o.shiftId == id &&
+              (o.status == 'completed' || o.status == 'voided'),
+        )
+        .toList();
+    final digitalTypes = <String>{
+      for (final o in [...booked, ...voided])
+        for (final p in o.payments) p.methodType,
+      for (final r in shiftRefunds) r.methodType,
+      ...repaymentsByType.keys,
+    }..removeAll(['cash', 'kasbon']);
 
     final items = <String, ({String name, int milli, Money net})>{};
     for (final i in completed.expand((o) => o.items)) {
@@ -598,18 +654,23 @@ class ShiftReport {
         repaid: kasbonRepaid,
         repaidCash: kasbonCash,
       ),
+      payouts: {
+        for (final type in digitalTypes)
+          type: ShiftPayout(
+            sales: paidBy(booked, type),
+            repayments: repaymentsByType[type] ?? Money.zero,
+            voids: paidBy(voided, type),
+            refunds: sum(
+              shiftRefunds
+                  .where((r) => r.methodType == type)
+                  .map((r) => r.amount),
+            ),
+          ),
+      },
       cash: ShiftCash(
         openingCash: shift.openingCash,
-        // Every cash payment booked in this shift, including orders voided
-        // later: the void takes it off again below.
-        cashSales: cashOf(
-          orders.where(
-            (o) =>
-                o.shiftId == id &&
-                (o.status == 'completed' || o.status == 'voided'),
-          ),
-        ),
-        voidedCash: cashOf(voided),
+        cashSales: paidBy(booked, 'cash'),
+        voidedCash: paidBy(voided, 'cash'),
         cashRefunds: sum(
           shiftRefunds
               .where((r) => r.methodType == 'cash')
@@ -643,6 +704,9 @@ class ShiftReport {
   final RefundTotals refunds;
   final KasbonTotals kasbon;
   final ShiftCash cash;
+
+  /// Local detail. Older server summaries omit the method breakdown.
+  final Map<String, ShiftPayout>? payouts;
   final List<TopItem> topItems;
 }
 

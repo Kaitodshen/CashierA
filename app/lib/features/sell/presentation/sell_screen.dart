@@ -191,9 +191,14 @@ class _ProductPaneState extends ConsumerState<_ProductPane> {
   /// A scanner types the code and Enter: add that item straight away.
   Future<void> _submit(String text) async {
     final code = text.trim();
-    if (code.isEmpty) return;
+    if (code.isEmpty || ModalRoute.of(context)?.isCurrent != true) return;
+    final id = ref.read(cartControllerProvider).orderId;
     final item = await ref.read(terminalCatalogProvider).findByCode(code);
-    if (!mounted) return;
+    if (!mounted ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        ref.read(cartControllerProvider).orderId != id) {
+      return;
+    }
     if (item == null) {
       AppToast.error(context, context.l10n.sellNotFound(code));
     } else {

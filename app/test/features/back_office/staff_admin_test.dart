@@ -145,26 +145,26 @@ void main() {
     await pumpStaff(t, admin);
 
     await openAction(t, 'e-eko', 'staff-pin');
-    await t.enterText(find.byKey(const Key('pin-1')), '1357');
-    await t.enterText(find.byKey(const Key('pin-2')), '1358');
+    await t.enterText(find.byKey(const Key('pin-1')), '135790');
+    await t.enterText(find.byKey(const Key('pin-2')), '135791');
     await t.tap(find.byKey(const Key('pin-save')));
     await t.pumpAndSettle();
     expect(find.text('PIN tidak sama.'), findsOneWidget);
     expect(admin.pins, isEmpty);
 
     admin.errors['setPin'] = 'weak_pin';
-    await t.enterText(find.byKey(const Key('pin-1')), '1111');
-    await t.enterText(find.byKey(const Key('pin-2')), '1111');
+    await t.enterText(find.byKey(const Key('pin-1')), '111111');
+    await t.enterText(find.byKey(const Key('pin-2')), '111111');
     await t.tap(find.byKey(const Key('pin-save')));
     await t.pumpAndSettle();
     expect(find.text('PIN terlalu mudah ditebak.'), findsOneWidget);
 
     admin.errors.remove('setPin');
-    await t.enterText(find.byKey(const Key('pin-1')), '2468');
-    await t.enterText(find.byKey(const Key('pin-2')), '2468');
+    await t.enterText(find.byKey(const Key('pin-1')), '246802');
+    await t.enterText(find.byKey(const Key('pin-2')), '246802');
     await t.tap(find.byKey(const Key('pin-save')));
     await t.pumpAndSettle();
-    expect(admin.pins.single, ('e-eko', '2468'));
+    expect(admin.pins.single, ('e-eko', '246802'));
     await t.pump(const Duration(seconds: 5));
   });
 

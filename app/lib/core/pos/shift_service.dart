@@ -182,6 +182,20 @@ class ShiftService {
         throw const PosStateException('shift_closed');
       }
       final expected = (await report(current, config: config)).cash.expected;
+      final held = await (_db.select(
+        _db.localOrders,
+      )..where((o) => o.status.equals('held'))).get();
+      for (final row in held) {
+        final snapshot = jsonDecode(row.cartJson) as Map;
+        if (snapshot['pending_qris'] != null ||
+            ((snapshot['gateway_tenders'] as List?)?.isNotEmpty ?? false) ||
+            ((snapshot['split_tenders'] as List?)?.isNotEmpty ?? false)) {
+          throw const PosStateException('split_pending');
+        }
+      }
+      if (expected != counted && cleanNote == null) {
+        throw const PosStateException('shift_note_required');
+      }
       final now = clock.now();
       await (_db.update(
         _db.localShifts,
@@ -253,6 +267,11 @@ class ShiftService {
       }
     }
 
+    final repaid = <String, Money>{};
+    for (final p in repayments) {
+      repaid[p.methodType] =
+          (repaid[p.methodType] ?? Money.zero) + Money(p.amount);
+    }
     return ShiftReport.build(
       shift: ShiftInfo(
         id: shift.id,
@@ -299,11 +318,8 @@ class ShiftService {
           o.id: PaymentMethodInfo(name: o.name, sortOrder: i),
       },
       kasbonRepaid: Money(repayments.fold(0, (a, p) => a + p.amount)),
-      kasbonCash: Money(
-        repayments
-            .where((p) => p.methodType == 'cash')
-            .fold(0, (a, p) => a + p.amount),
-      ),
+      kasbonCash: repaid['cash'] ?? Money.zero,
+      repaymentsByType: repaid,
     );
   }
 

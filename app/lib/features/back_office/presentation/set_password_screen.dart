@@ -8,6 +8,8 @@ import 'package:cashiera/core/design_system/widgets/flow.dart';
 import 'package:cashiera/core/l10n/l10n.dart';
 import 'package:cashiera/core/providers.dart';
 import 'package:cashiera/core/session/session_controller.dart';
+import 'package:cashiera/features/back_office/data/back_office_backend.dart';
+import 'package:cashiera/features/back_office/presentation/invite_url.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -32,19 +34,36 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
   final _second = TextEditingController();
   _Stage _stage = _Stage.checking;
   bool _busy = false;
+  bool _accepted = false;
+  bool _completed = false;
+  BackOfficeBackend? _backend;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    scrubInviteUrl();
     unawaited(_accept());
   }
 
   @override
   void dispose() {
+    if (_accepted && !_completed) {
+      unawaited(_signOutBestEffort());
+    }
     _first.dispose();
     _second.dispose();
     super.dispose();
+  }
+
+  Future<void> _signOutBestEffort() async {
+    final backend = _backend;
+    if (backend == null) return;
+    try {
+      await backend.signOut();
+    } on Object catch (_) {
+      // Best-effort cleanup so abandoning invite setup leaves no live session.
+    }
   }
 
   Future<void> _accept() async {
@@ -53,15 +72,23 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
       setState(() => _stage = _Stage.expired);
       return;
     }
+    final backend = ref.read(backOfficeBackendProvider);
+    _backend = backend;
     try {
-      await ref.read(backOfficeBackendProvider).acceptInvite(token);
-      if (mounted) setState(() => _stage = _Stage.form);
+      await backend.acceptInvite(token);
+      _accepted = true;
+      if (!mounted) {
+        unawaited(_signOutBestEffort());
+        return;
+      }
+      setState(() => _stage = _Stage.form);
     } on BackendException {
       if (mounted) setState(() => _stage = _Stage.expired);
     }
   }
 
   Future<void> _save() async {
+    if (_busy) return;
     if (!_form.currentState!.validate()) return;
     final l10n = context.l10n;
     setState(() {
@@ -72,6 +99,7 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
       await ref.read(backOfficeBackendProvider).setPassword(_first.text);
       if (!mounted) return;
       await ref.read(sessionControllerProvider.notifier).finishLogin();
+      _completed = true;
       if (mounted) context.go(AppRoutes.admin);
     } on BackendException catch (e) {
       if (mounted) setState(() => _error = l10n.commonError(e.message));

@@ -70,6 +70,16 @@ void main() {
       expect(result.rows.single.productName, 'Gula');
       expect(result.rows.single.row, 4);
     });
+
+    test('enforces row, column, cell length and unclosed quote limits', () {
+      expect(() => decodeCsv('a,"unclosed'), throwsFormatException);
+      expect(
+        () => decodeCsv('a,${'x' * 20}', maxCellChars: 10),
+        throwsFormatException,
+      );
+      expect(() => decodeCsv('a,b,c,d', maxColumns: 3), throwsFormatException);
+      expect(() => decodeCsv('a\nb\nc\n', maxRows: 2), throwsFormatException);
+    });
   });
 
   group('parseCatalogTable', () {
@@ -242,6 +252,34 @@ void main() {
           ['=SUM(A1)', '+cmd', '-cmd', '@SUM', '-12.5', 'normal'],
         ]),
         "'=SUM(A1),'+cmd,'-cmd,'@SUM,-12.5,normal\n",
+      );
+      expect(neutralizeSpreadsheetFormula(' =CMD()'), "' =CMD()");
+      expect(neutralizeSpreadsheetFormula('\n=1+1'), "'\n=1+1");
+      expect(neutralizeSpreadsheetFormula('\t+1'), "'\t+1");
+      expect(neutralizeSpreadsheetFormula(' -12.5'), "' -12.5");
+    });
+
+    test('parseCatalogTable rejects duplicate headers and control chars', () {
+      expect(
+        () => parse(
+          'product_name,sku,sku,category,unit,price,cost\n'
+          'Gula,GLA-1,GLA-1,Sembako,pcs,1000,500\n',
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => parse(
+          'product_name,sku,category,unit,price,cost\n'
+          '"Gula\nInjected",GLA-1,Sembako,pcs,1000,500\n',
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => parse(
+          'product_name,sku,category,unit,price,cost\n'
+          '${'A' * 201},GLA-1,Sembako,pcs,1000,500\n',
+        ),
+        throwsFormatException,
       );
     });
     test('round-trips through decode and parse', () {

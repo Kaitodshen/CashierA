@@ -46,6 +46,29 @@ if grep '^not ok ' "$scratch/fixture.tap"; then exit 1; fi
 export BACKUP_DIR="$scratch/backups"
 export SUPABASE_DB_URL="postgresql://postgres@127.0.0.1:$PGPORT/original"
 export RESTORE_DB_URL="postgresql://postgres@127.0.0.1:$PGPORT/restored"
+
+# Verify backup.sh rejects insecure TLS modes on remote hosts and password/key=value bypasses.
+if SUPABASE_DB_URL="postgresql://postgres:secret@db.example.com:5432/postgres" PGSSLMODE=disable tools/backup/backup.sh; then
+  exit 1
+else
+  test $? -eq 2
+fi
+if SUPABASE_DB_URL="postgresql://postgres:secret@db.example.com:5432/postgres?sslmode=prefer" tools/backup/backup.sh; then
+  exit 1
+else
+  test $? -eq 2
+fi
+if SUPABASE_DB_URL="postgresql://postgres@127.0.0.1:$PGPORT/original?password=secret" tools/backup/backup.sh; then
+  exit 1
+else
+  test $? -eq 2
+fi
+if SUPABASE_DB_URL="host=127.0.0.1 port=$PGPORT user=postgres password=secret dbname=original" tools/backup/backup.sh; then
+  exit 1
+else
+  test $? -eq 2
+fi
+
 tools/backup/backup.sh
 dumps=("$BACKUP_DIR"/*.dump)
 dump="${dumps[0]}"
@@ -58,6 +81,11 @@ fi
 cp "$dump" "$BACKUP_DIR/bad.dump"
 printf '%064d  bad.dump\n' 0 > "$BACKUP_DIR/bad.dump.sha256"
 if tools/backup/restore-drill.sh "$BACKUP_DIR/bad.dump"; then exit 1; fi
+# Sidecar referencing a different valid filename must be rejected.
+cp "$dump" "$BACKUP_DIR/spoof.dump"
+cp "$dump.sha256" "$BACKUP_DIR/spoof.dump.sha256"
+if tools/backup/restore-drill.sh "$BACKUP_DIR/spoof.dump"; then exit 1; fi
+rm -f "$BACKUP_DIR/spoof.dump" "$BACKUP_DIR/spoof.dump.sha256"
 tools/backup/restore-drill.sh "$dump"
 for database in original restored; do
   sql -d "$database" > "$scratch/$database.check" <<'SQL'

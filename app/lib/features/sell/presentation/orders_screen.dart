@@ -75,7 +75,9 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
       }
     }
     ref.read(cartControllerProvider.notifier).resume(order);
-    if (mounted) context.go(AppRoutes.sell);
+    if (mounted) {
+      context.go(pendingQrisId(order) == null ? AppRoutes.sell : AppRoutes.pay);
+    }
   }
 
   Future<void> _cancel(LocalOrderRow order) async {
@@ -95,14 +97,21 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
         title: l10n.ordersCancelTitle(order.orderNumber),
         label: l10n.ordersCancelReason,
         minLength: 3,
+        maxLength: 250,
         tooShort: l10n.ordersCancelReasonShort,
       );
       if (reason == null || !mounted) return;
+      final needsPrinted =
+          order.printedAt != null && !ctx.staff.can('pos.void_after_print');
+      final needsVoid = !ctx.staff.can('pos.void');
       String? approvedBy;
-      if (!ctx.staff.can('pos.void')) {
+      if (needsVoid || needsPrinted) {
         final approver = await showApprovalDialog(
           context,
-          permission: 'pos.void',
+          permission: needsPrinted ? 'pos.void_after_print' : 'pos.void',
+          extraPermissions: needsPrinted && needsVoid
+              ? const {'pos.void'}
+              : const {},
           reason: l10n.approvalCancelReason(order.orderNumber),
         );
         if (approver == null || !mounted) return;
@@ -155,6 +164,10 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
         : [for (final p in ReceiptData.fromOrder(o, config).payments) p.name];
 
     StatusChip? statusChip(LocalOrderRow o) => switch (o.status) {
+      'held' when pendingQrisId(o) != null => StatusChip(
+        label: l10n.qrisCheckStatus,
+        tone: StatusTone.warning,
+      ),
       'held' when hasGatewayPayment(o) => StatusChip(
         label: l10n.ordersStatusHeldPaid,
         tone: StatusTone.success,
@@ -219,7 +232,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                 ),
               ],
             ),
-            if (hasGatewayPayment(o))
+            if (hasGatewayPayment(o) || pendingQrisId(o) != null)
               Align(alignment: Alignment.centerLeft, child: statusChip(o)),
             const SizedBox(height: AppSpacing.sm),
             Container(
@@ -273,7 +286,9 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                 IconButton(
                   key: Key('order-cancel-${o.orderNumber}'),
                   tooltip: l10n.ordersCancel,
-                  onPressed: _busy ? null : () => _cancel(o),
+                  onPressed: _busy || pendingQrisId(o) != null
+                      ? null
+                      : () => _cancel(o),
                   icon: const Icon(Icons.delete_outline),
                 ),
                 FilledButton.icon(
@@ -593,6 +608,7 @@ class _TransactionCard extends ConsumerWidget {
     final muted = text.bodyMedium?.copyWith(color: AppColors.textMuted);
     final labels = receiptLabels(l10n);
     final off = order.status == 'voided' || order.status == 'cancelled';
+    final job = ref.watch(receiptJobProvider(order.id)).value;
     Widget row(String label, String value, {bool strong = false}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: Row(
@@ -664,6 +680,16 @@ class _TransactionCard extends ConsumerWidget {
               ),
             ],
           ),
+          if (!off && job?.state == 'uncertain')
+            Text(
+              l10n.printCheckPaper,
+              style: const TextStyle(color: AppColors.warning),
+            )
+          else if (!off && const {'queued', 'failed'}.contains(job?.state))
+            Text(
+              l10n.printPending,
+              style: const TextStyle(color: AppColors.warning),
+            ),
           const SizedBox(height: AppSpacing.lg),
           Wrap(
             spacing: AppSpacing.sm,
@@ -672,9 +698,17 @@ class _TransactionCard extends ConsumerWidget {
               PrimaryButton(
                 key: const Key('orders-reprint'),
                 icon: Icons.print_outlined,
-                label: l10n.receiptPrint,
-                onPressed: () =>
-                    printReceipt(context, ref, order, labels: labels).ignore(),
+                label: order.printedAt == null && job?.state != 'uncertain'
+                    ? l10n.receiptPrint
+                    : l10n.receiptReprint,
+                onPressed: job?.state == 'sending'
+                    ? null
+                    : () => printReceipt(
+                        context,
+                        ref,
+                        order,
+                        labels: labels,
+                      ).ignore(),
               ),
               SecondaryButton(
                 key: const Key('orders-open-receipt'),

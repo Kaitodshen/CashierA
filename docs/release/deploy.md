@@ -22,7 +22,7 @@ For the private iPad build and the Windows admin, follow [CashierA Desk and iPad
    - Run `supabase/production/first_owner.sql` once in the **SQL Editor**, with its four values changed.
    - After that, everything else is done from the back office: **Settings → Stores** to add stores, **Settings → Staff** to add staff, set PINs and invite managers.
 5. Under **Authentication → URL configuration**, set the site URL to the back-office address (section 5).
-6. Leave CAPTCHA off for now: the app does not send a CAPTCHA token yet, so turning it on blocks terminal pairing and back-office sign-in. Use the anonymous sign-in rate limit instead.
+6. Configure Cloudflare Turnstile (CAPTCHA) for production before exposing anonymous sign-ins: put the Turnstile secret key in Supabase Auth, and set `TURNSTILE_SITE_KEY` and `TURNSTILE_BASE_URL` in `app/config/prod.json` (section 3) and GitHub Actions variables (for iPad builds). Also configure Supabase's anonymous sign-in rate limit as defense in depth. Only leave CAPTCHA off temporarily during isolated initial setup, and test pairing and sign-in with Turnstile enabled before go-live.
 
 ## 1a. Staff invitations
 
@@ -50,39 +50,25 @@ Managers get their back-office login by email from **Settings → Staff → Invi
 
 ## 2. Midtrans (dynamic QRIS)
 
-1. In the Midtrans dashboard (**Sandbox** first, then **Production**), copy the **Server Key** from **Settings → Access Keys**.
-2. Store it as a function secret. It must never go into the app or the repository:
-
-   ```bash
-   npx supabase@3.0.0 secrets set MIDTRANS_SERVER_KEY=<server key> MIDTRANS_IS_PRODUCTION=false QRIS_EXPIRY_MINUTES=15
-   ```
-
-3. Deploy the functions:
+1. Start with a separate sandbox project. Drain outstanding charges and sync queued sales, refunds and shift changes before an upgrade. Apply migrations through `20261229000200_shift_reconciliation.sql`. Use the matching register build for versioned holds, separate refund approval, open shifts and variance notes. For a verification-only store, enable dynamic QRIS and cash, then explicitly disable manual electronic methods. Refresh the terminal catalog before testing. Queued manual electronic sales will be rejected if their method has since been disabled.
+2. Use the project's secret manager to configure `MIDTRANS_SERVER_KEY`, `MIDTRANS_SIGNATURE_SECRET_KEY` and `MIDTRANS_MERCHANT_ID` for one sandbox merchant. Obtain each value separately. See [Midtrans access keys](https://docs.midtrans.com/docs/access-keys). Keep secrets out of the app, shell history, chat and version control. Set `MIDTRANS_IS_PRODUCTION=false` and `QRIS_EXPIRY_MINUTES=15`.
+3. With the CLI linked to the sandbox project, deploy all four functions.
 
    ```bash
    npx supabase@3.0.0 functions deploy qris-create
+   npx supabase@3.0.0 functions deploy qris-status
    npx supabase@3.0.0 functions deploy qris-cancel
    npx supabase@3.0.0 functions deploy midtrans-webhook --no-verify-jwt
+   npx supabase@3.0.0 functions deploy staff-invite
    ```
 
-   `config.toml` already turns off the JWT check for the webhook only. Midtrans can't send a Supabase JWT; its requests are trusted by their `signature_key`.
+   Only `midtrans-webhook` has JWT verification disabled. A valid signature prompts a fresh authenticated lookup before settlement. Set `ALLOWED_ORIGINS` in Edge Function secrets to your web back-office origin (comma-separated, e.g., `https://admin.example.com`; include `http://127.0.0.1:49376` if using CashierA Desk).
 4. In the Midtrans dashboard, under **Settings → Payment → Notification URL**, set `https://<project-ref>.supabase.co/functions/v1/midtrans-webhook`.
-5. Test in sandbox:
-   - Make a QRIS sale on a terminal, and pay it with the Midtrans QRIS simulator.
-   - The terminal should mark it paid within seconds.
-   - **Back office → Pembayaran QRIS** should show it as paid and booked.
-6. Go live: set `MIDTRANS_IS_PRODUCTION=true` and the production server key, then redeploy all three functions.
-
-How it works:
-
-- The terminal asks `qris-create` for a QR.
-- The function opens a row in `gateway_charges`, using the terminal's own token, so the store is checked. It then calls Midtrans and stores the QR.
-- Midtrans calls the webhook when the customer pays. The function checks the signature, asks Midtrans for the status, and settles the charge.
-- When the sale syncs, the database accepts the QRIS payment only if that charge is paid for the same amount.
+5. Configure the [parked-bill job and sandbox checks](../phase-2-provider-verification.md). Test approval, cancellation and a missed notification. Finish the verified bill on the register and check **Back office → Pembayaran QRIS** for a matching sale. Keep live payments off until acceptance and a separately approved pilot.
 
 A paid QR whose bill was never finished shows as **Dibayar, tanpa penjualan** in Pembayaran QRIS. Finish the bill on the terminal, or refund the payment from the Midtrans dashboard.
 
-Voiding a QRIS sale, or refunding it by QRIS, only changes the books. The app never sends money back. The receipt says so, and Pembayaran QRIS shows **Kembalikan Rp …** for each one: return the money from the Midtrans dashboard. The label stays after you have done it.
+Recording a QRIS void or refund creates a return obligation. The app does not send money. Check the original provider transaction and any previous returns before acting. **Periksa retur Rp …** shows the outstanding amount after service-verified evidence. The live importer is still pending, so this label can remain after a manual return. Never issue a second return based solely on this label. See [shift reconciliation](../phase-3-shift-reconciliation.md).
 
 If the internet drops while a QR is on screen, the cashier can leave it with **Tetap keluar** after a failed cancel. The QR can still be paid until it expires, and then shows as **Dibayar, tanpa penjualan**.
 
@@ -146,6 +132,11 @@ Upload `app/build/web/` to any static host, such as Cloudflare Pages, Netlify, F
 
 - The app uses hash URLs (`/#/admin/...`), so the host needs no rewrite rules.
 - Serve over HTTPS only.
+- Send HTTP security headers from the static host:
+  - `Content-Security-Policy: frame-ancestors 'none'` (browsers ignore `frame-ancestors` in HTML `<meta>` tags)
+  - `X-Frame-Options: DENY`
+  - `X-Content-Type-Options: nosniff`
+  - `Referrer-Policy: no-referrer`
 - Cache `main.dart.js` and `flutter_bootstrap.js` for a short time, or not at all, so a release reaches browsers straight away.
 
 Add the host's address to the Supabase site URL and redirect URLs (section 1, step 5).

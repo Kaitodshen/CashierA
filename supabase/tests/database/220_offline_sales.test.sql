@@ -144,9 +144,12 @@ declare
   v_pay jsonb := pg_temp.pay(p_name);
 begin
   perform tests.act_as(tests.id('user.device_pst'));
+  perform pg_temp.send('hold:' || p_name, 'order', 'upsert',
+    (select payload from t_p where name = p_name) || '{"status":"held","payments":[],"paid_total":0}'::jsonb);
   perform public.gateway_charge_open(jsonb_build_object('id', v_pay ->> 'id', 'store_id', tests.id('store.pst'),
     'payment_method_id', v_pay ->> 'payment_method_id', 'order_id', tests.uuid('220:' || p_name),
-    'order_number', 'x', 'amount', (v_pay ->> 'amount')::bigint));
+    'order_number', (select payload ->> 'order_number' from t_p where name = p_name),
+    'order_version', 1, 'amount', (v_pay ->> 'amount')::bigint));
   perform pg_temp.act_as_service();
   perform public.gateway_charge_attach((v_pay ->> 'id')::uuid, 'mt-' || p_name, '0002', now() + interval '15 minutes', '{}');
   perform public.gateway_charge_settle((v_pay ->> 'id')::uuid, 'paid', (v_pay ->> 'amount')::bigint, 'mt-' || p_name);
@@ -160,6 +163,9 @@ create or replace function pg_temp.due(p_name text) returns bigint language sql 
 $$;
 select pg_temp.pay_qris('qris');
 select pg_temp.pay_qris('qris2');
+select tests.act_as_postgres();
+update t_p set payload = payload || '{"version":2}'::jsonb where name in ('qris','qris2');
+select tests.act_as(tests.id('user.device_pst'));
 select is(pg_temp.push('qris') || pg_temp.push('qris2'), 'appliedapplied', 'two paid QRIS sales are booked');
 select tests.act_as(tests.id('user.manager_pst'));
 select is(pg_temp.due('qris'), 0::bigint, 'nothing to give back on a normal QRIS sale');
@@ -219,7 +225,7 @@ select isnt(public.pair_device((select code from t_code), 'windows', '1') ->> 'd
 select is(pg_temp.push('old1'), 'duplicate', 'a sale that had arrived before is confirmed, not refused');
 select is(pg_temp.push('old2'), 'applied', 'a sale on the old shift is booked');
 select is(pg_temp.send('close', 'shift', 'close', jsonb_build_object('id', tests.uuid('220:shift'), 'closed_by', tests.id('emp.fitri'),
-  'counted_cash', 200000)), 'applied', 'and the old shift can be closed');
+  'counted_cash', 200000, 'note', 'Count recorded before terminal replacement')), 'applied', 'and the old shift can be closed');
 select tests.act_as(tests.id('user.device_bks'));
 select is(pg_temp.push('old1'), 'permission_denied', 'a terminal of another store cannot see the result');
 select is(pg_temp.send('xstore', 'shift', 'close', jsonb_build_object('id', tests.uuid('220:shift'), 'closed_by', tests.id('emp.fitri'),

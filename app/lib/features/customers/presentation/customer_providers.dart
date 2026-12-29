@@ -16,26 +16,39 @@ final StreamProviderFamily<CustomerRow?, String> customerRowProvider =
       )..where((c) => c.id.equals(id))).watchSingleOrNull();
     });
 
+String _escapeLike(String value) =>
+    value.replaceAll(r'\', r'\\').replaceAll('%', r'\%').replaceAll('_', r'\_');
+
 /// Active customers whose name or phone contains the query, at most 100.
 final StreamProviderFamily<List<CustomerRow>, String> customerSearchProvider =
     StreamProvider.autoDispose.family<List<CustomerRow>, String>((ref, query) {
       final db = ref.watch(appDatabaseProvider);
       final q = query.trim().toLowerCase();
-      final select = db.select(db.localCustomers)
-        ..where((c) => c.isActive.equals(true))
-        ..orderBy([(c) => OrderingTerm.asc(c.name)])
-        ..limit(100);
-      if (q.isNotEmpty) {
-        final digits = q.replaceAll(RegExp(r'[\s-]'), '');
-        select.where(
-          (c) =>
-              c.name.lower().like('%$q%') |
-              (digits.isEmpty
-                  ? const Constant(false)
-                  : c.phone.like('%$digits%')),
-        );
+      if (q.isEmpty) {
+        return (db.select(db.localCustomers)
+              ..where((c) => c.isActive.equals(true))
+              ..orderBy([(c) => OrderingTerm.asc(c.name)])
+              ..limit(100))
+            .watch();
       }
-      return select.watch();
+      final namePattern = '%${_escapeLike(q)}%';
+      final digits = q.replaceAll(RegExp(r'[\s-]'), '');
+      final phonePattern = digits.isEmpty ? null : '%${_escapeLike(digits)}%';
+      return db
+          .customSelect(
+            'SELECT * FROM local_customers '
+            'WHERE is_active = 1 '
+            r"AND (LOWER(name) LIKE ?1 ESCAPE '\' "
+            r"OR (?2 IS NOT NULL AND phone LIKE ?2 ESCAPE '\')) "
+            'ORDER BY name ASC LIMIT 100',
+            variables: [
+              Variable.withString(namePattern),
+              Variable<String>(phonePattern),
+            ],
+            readsFrom: {db.localCustomers},
+          )
+          .watch()
+          .map((rows) => [for (final r in rows) db.localCustomers.map(r.data)]);
     });
 
 /// Outstanding kasbon per customer of this store.

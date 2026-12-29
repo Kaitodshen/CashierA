@@ -105,7 +105,7 @@ select is((select expected_cash from public.shifts where id = tests.uuid('140:sh
   'the closed shift A keeps its expected cash');
 select is(public.sync_push(tests.uuid('140:push:close-b'), 'shift', 'close',
             jsonb_build_object('id', tests.uuid('140:shift:b'), 'closed_by', tests.id('emp.eko'), 'closed_at', now(),
-                               'counted_cash', 70000, 'client_expected_cash', 69500)) -> 'result' ->> 'cash_difference',
+                               'counted_cash', 70000, 'client_expected_cash', 69500, 'note','Extra coin')) -> 'result' ->> 'cash_difference',
   '500', 'shift B closes Rp 500 over');
 
 -- shift_overview ------------------------------------------------------------------------------

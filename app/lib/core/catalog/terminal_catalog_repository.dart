@@ -43,6 +43,11 @@ WHERE v.is_active = 1 AND p.is_active = 1 AND p.product_type <> 'ingredient'
     _db.categories,
   };
 
+  static String _escapeLike(String value) => value
+      .replaceAll(r'\', r'\\')
+      .replaceAll('%', r'\%')
+      .replaceAll('_', r'\_');
+
   /// Items matching [search] (name, variant, SKU contains; barcode exact) in
   /// [categoryId], or all.
   Stream<List<CatalogItem>> watchItems({
@@ -50,17 +55,19 @@ WHERE v.is_active = 1 AND p.is_active = 1 AND p.product_type <> 'ingredient'
     String? categoryId,
   }) {
     final term = search.trim();
+    final escaped = _escapeLike(term);
     return _db
         .customSelect(
           '$_select'
           'AND (?1 IS NULL OR p.category_id = ?1) '
-          "AND (?2 = '' OR p.name LIKE ?3 OR v.name LIKE ?3 "
-          'OR v.sku LIKE ?3 OR v.barcode = ?2) '
+          r"AND (?2 = '' OR p.name LIKE ?3 ESCAPE '\' "
+          r"OR v.name LIKE ?3 ESCAPE '\' "
+          r"OR v.sku LIKE ?3 ESCAPE '\' OR v.barcode = ?2) "
           'ORDER BY p.name COLLATE NOCASE, v.sort_order',
           variables: [
             Variable<String>(categoryId),
             Variable<String>(term),
-            Variable<String>('%$term%'),
+            Variable<String>('%$escaped%'),
           ],
           readsFrom: _tables,
         )

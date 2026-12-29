@@ -28,8 +28,8 @@ select tests.act_as(tests.id('user.cashier_pst'));
 select is(pg_temp.refund('a', tests.id('emp.eko'), tests.id('emp.budi')) ->> 'code',
   'approval_requires_terminal', 'a cashier signed in by email cannot name the manager as approver');
 select tests.act_as(tests.id('user.manager_pst'));
-select is(pg_temp.refund('b', tests.id('emp.budi'), tests.id('emp.budi')) ->> 'status',
-  'applied', 'a manager signed in by email approves their own refund');
+select is(pg_temp.refund('b', tests.id('emp.budi'), tests.id('emp.budi')) ->> 'code',
+  'independent_approval', 'even a manager cannot approve their own refund');
 select tests.act_as(tests.id('user.device_pst'));
 select is(pg_temp.refund('c', tests.id('emp.eko'), tests.id('emp.budi')) ->> 'status',
   'applied', 'on the terminal (PIN checked there) the manager approves the cashier''s refund');
@@ -52,7 +52,7 @@ select gen_random_uuid(), tests.uuid('170:held'), tests.id('store.pst'), tests.u
 35000, 'paid', now()
 from public.payment_methods pm where pm.code = 'cash';
 select tests.act_as(tests.id('user.device_pst'));
-select is(app.shift_expected_cash(tests.uuid('170:shift')), (100000 + 14000 - 3500 - 3500)::bigint,
+select is(app.shift_expected_cash(tests.uuid('170:shift')), (100000 + 14000 - 3500)::bigint,
   'expected cash leaves out the held order''s payment');
 select is((public.shift_summary(tests.uuid('170:shift')) -> 'cash' ->> 'cash_sales')::bigint, 14000::bigint,
   'the X report''s cash sales leave it out too');

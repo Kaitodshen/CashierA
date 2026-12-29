@@ -93,6 +93,24 @@ void main() {
             updatedAt: now,
           ),
         );
+    await db
+        .into(db.localStaff)
+        .insert(
+          LocalStaffCompanion.insert(
+            employeeId: 'e-budi',
+            fullName: 'Budi Santoso',
+            roleCode: 'manager',
+            permissions: jsonEncode([
+              'pos.sell',
+              'pos.discount',
+              'pos.discount_override',
+              'pos.void',
+              'pos.void_after_print',
+            ]),
+            isActive: true,
+            syncedAt: now,
+          ),
+        );
   });
 
   tearDown(() => db.close());
@@ -762,6 +780,163 @@ void main() {
           .first;
       expect(foundUtc.map((o) => o.id), ['tz-1']);
       expect(foundLocal.map((o) => o.id), ['tz-1']);
+    },
+  );
+
+  test(
+    'rejects forged approvers, closed shifts and invalid payment tenders',
+    () async {
+      final ctx = await context();
+      final overCart = Cart(
+        orderId: 'forged-disc',
+        startedAt: now,
+        lines: [mie()],
+        billDiscount: const DiscountSpec.percent(2500),
+      );
+      final overBill = price(overCart);
+      await expectLater(
+        orders.complete(
+          cart: overCart.copyWith(approvedBy: 'e-unknown'),
+          bill: overBill,
+          settlement: settle(overBill.grandTotal, [cash(10000)]),
+          ctx: ctx,
+        ),
+        throwsA(isA<PosPermissionException>()),
+      );
+
+      final heldCart = Cart(
+        orderId: 'forged-cancel',
+        startedAt: now,
+        lines: [mie()],
+      );
+      await withClock(
+        Clock.fixed(now),
+        () => orders.hold(cart: heldCart, bill: price(heldCart), ctx: ctx),
+      );
+      final heldRow = (await orders.find('forged-cancel'))!;
+      await expectLater(
+        orders.cancelHeld(
+          order: heldRow,
+          ctx: ctx,
+          reason: 'Batal',
+          approvedBy: 'e-unknown',
+        ),
+        throwsA(isA<PosPermissionException>()),
+      );
+
+      // Configured payment options require matching method, reference and
+      // gateway provider_ref.
+      const strictConfig = PosConfig(
+        storeId: store,
+        storeCode: 'PST',
+        storeName: 'CashierA Pusat',
+        utcOffsetMinutes: 7 * 60,
+        pricing: PricingSettings(taxRateBps: 1100),
+        taxName: 'PPN',
+        taxEnabled: true,
+        discountApprovalBps: 2000,
+        kasbonEnabled: true,
+        receiptFooter: 'Terima kasih',
+        paperMm: 58,
+        business: BusinessInfo(name: 'CashierA'),
+        paymentOptions: [
+          PaymentOption(
+            id: 'm-card',
+            code: 'card',
+            name: 'Kartu',
+            kind: TenderKind.card,
+            requiresReference: true,
+          ),
+          PaymentOption(
+            id: 'm-qr',
+            code: 'qris',
+            name: 'QRIS',
+            kind: TenderKind.qris,
+            requiresReference: false,
+            gateway: 'midtrans',
+          ),
+        ],
+      );
+      final strictCtx = SaleContext(
+        config: strictConfig,
+        deviceCode: 'T1',
+        staff: cashier,
+        shiftId: ctx.shiftId,
+      );
+      final payCart = Cart(
+        orderId: 'strict-pay',
+        startedAt: now,
+        lines: [mie(qty: '1')],
+      );
+      final payBill = price(payCart);
+      await expectLater(
+        orders.complete(
+          cart: payCart,
+          bill: payBill,
+          settlement: settle(payBill.grandTotal, [
+            const Tender(
+              id: 't-card',
+              methodId: 'm-card',
+              kind: TenderKind.card,
+              amount: Money(3500),
+            ),
+          ]),
+          ctx: strictCtx,
+        ),
+        throwsA(
+          isA<PosStateException>().having((e) => e.code, 'code', 'not_paid'),
+        ),
+      );
+      await expectLater(
+        orders.complete(
+          cart: payCart,
+          bill: payBill,
+          settlement: settle(payBill.grandTotal, [
+            const Tender(
+              id: 't-qr',
+              methodId: 'm-qr',
+              kind: TenderKind.qris,
+              amount: Money(3500),
+              provider: 'midtrans',
+            ),
+          ]),
+          ctx: strictCtx,
+        ),
+        throwsA(
+          isA<PosStateException>().having(
+            (e) => e.code,
+            'code',
+            'gateway_unconfirmed',
+          ),
+        ),
+      );
+
+      // Closing the shift blocks subsequent completions and voids.
+      final shift = (await shifts.openShift(store))!;
+      await withClock(
+        Clock.fixed(now),
+        () => shifts.close(
+          shift: shift,
+          staff: cashier,
+          counted: const Money(200000),
+          config: config,
+        ),
+      );
+      await expectLater(
+        orders.complete(
+          cart: payCart,
+          bill: payBill,
+          settlement: settle(payBill.grandTotal, [cash(3500)]),
+          ctx: ctx,
+        ),
+        throwsA(
+          isA<PosStateException>().having(
+            (e) => e.code,
+            'code',
+            'shift_closed',
+          ),
+        ),
+      );
     },
   );
 }

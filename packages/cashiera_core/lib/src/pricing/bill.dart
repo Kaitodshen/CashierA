@@ -161,6 +161,7 @@ Bill calculateBill({
 }) {
   final discounts = <AppliedDiscount>[];
   var maxManualBps = 0;
+  var totalManualAmount = 0;
 
   // 1–2. Line gross, then item promotions and manual line discounts.
   final states = [for (final l in lines) PromoLineState(l)];
@@ -182,6 +183,7 @@ Bill calculateBill({
     final amount = spec.percentOf(s.remaining);
     if (amount == 0) continue;
     s.remaining -= amount;
+    totalManualAmount += amount;
     final bps = effectiveDiscountBps(
       amount,
       s.line.gross.rupiah,
@@ -259,9 +261,14 @@ Bill calculateBill({
     );
     final given = billTotal - before;
     if (given > 0) {
+      totalManualAmount += given;
       final bps = effectiveDiscountBps(given, subtotal, bps: billDiscount.bps);
       if (bps > maxManualBps) maxManualBps = bps;
     }
+  }
+  if (totalManualAmount > 0) {
+    final combinedBps = effectiveDiscountBps(totalManualAmount, gross);
+    if (combinedBps > maxManualBps) maxManualBps = combinedBps;
   }
 
   VoucherProblem? voucherProblem;

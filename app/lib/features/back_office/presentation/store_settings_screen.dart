@@ -10,6 +10,7 @@ import 'package:cashiera/core/pos/money_input.dart';
 import 'package:cashiera/features/back_office/data/pos_admin_repository.dart';
 import 'package:cashiera/features/back_office/presentation/back_office_providers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Per store: tax, service charge, rounding, discount limit, kasbon, receipt
@@ -318,6 +319,7 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
             TextFormField(
               initialValue: d.receiptHeader ?? '',
               enabled: enabled,
+              inputFormatters: [LengthLimitingTextInputFormatter(300)],
               decoration: InputDecoration(
                 labelText: l10n.settingsReceiptHeader,
               ),
@@ -327,6 +329,7 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
               initialValue: d.receiptFooter,
               enabled: enabled,
               maxLines: 2,
+              inputFormatters: [LengthLimitingTextInputFormatter(300)],
               decoration: InputDecoration(
                 labelText: l10n.settingsReceiptFooter,
               ),

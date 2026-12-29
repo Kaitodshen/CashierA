@@ -1,3 +1,40 @@
 {
-  "enabledMcpjsonServers": ["stitch"]
+  "enabledMcpjsonServers": [],
+  "permissions": {
+    "deny": [
+      "Read(.env)",
+      "Edit(.env)",
+      "Write(.env)",
+      "Read(.env.*)",
+      "Edit(.env.*)",
+      "Write(.env.*)",
+      "Read(app/config/prod.json)",
+      "Edit(app/config/prod.json)",
+      "Write(app/config/prod.json)",
+      "Read(app/android/key.properties)",
+      "Edit(app/android/key.properties)",
+      "Write(app/android/key.properties)",
+      "Read(backups/**)",
+      "Edit(backups/**)",
+      "Write(backups/**)",
+      "Read(**/*.dump)",
+      "Edit(**/*.dump)",
+      "Write(**/*.dump)",
+      "Read(**/*.jks)",
+      "Edit(**/*.jks)",
+      "Write(**/*.jks)",
+      "Read(**/*.keystore)",
+      "Edit(**/*.keystore)",
+      "Write(**/*.keystore)",
+      "Read(**/*.p12)",
+      "Edit(**/*.p12)",
+      "Write(**/*.p12)",
+      "Read(desk.json)",
+      "Edit(desk.json)",
+      "Write(desk.json)",
+      "Read(**/desk.json)",
+      "Edit(**/desk.json)",
+      "Write(**/desk.json)"
+    ]
+  }
 }

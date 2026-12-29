@@ -12,10 +12,32 @@ sealed class DiscountSpec {
   const factory fixed(int amount) = FixedDiscount;
 
   factory fromJson(Map<String, dynamic> json) => switch (json['type']) {
-    'percent' => PercentDiscount((json['bps'] as num).toInt()),
-    'fixed' => FixedDiscount((json['amount'] as num).toInt()),
+    'percent' => _percentFromJson(json['bps']),
+    'fixed' => _fixedFromJson(json['amount']),
     final other => throw FormatException('Unknown discount type', other),
   };
+
+  static PercentDiscount _percentFromJson(Object? raw) {
+    if (raw is! num || !raw.isFinite) {
+      throw FormatException('Invalid discount bps', raw);
+    }
+    final bps = raw.toInt();
+    if (bps != raw || bps < 0 || bps > 10000) {
+      throw FormatException('Discount bps out of range', raw);
+    }
+    return PercentDiscount(bps);
+  }
+
+  static FixedDiscount _fixedFromJson(Object? raw) {
+    if (raw is! num || !raw.isFinite) {
+      throw FormatException('Invalid discount amount', raw);
+    }
+    final amount = raw.toInt();
+    if (amount != raw || amount < 0) {
+      throw FormatException('Discount amount out of range', raw);
+    }
+    return FixedDiscount(amount);
+  }
 
   Map<String, dynamic> toJson();
 

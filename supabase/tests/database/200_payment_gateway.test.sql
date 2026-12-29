@@ -27,8 +27,11 @@ insert into t_v values ('method', to_jsonb((select id from public.payment_method
 select tests.act_as(tests.id('user.device_pst'));
 select tests.open_shift('200:shift', tests.id('store.pst'), tests.id('emp.eko'), 0);
 insert into t_v values ('order', tests.order_payload(tests.uuid('200:order'), tests.id('store.pst'), tests.uuid('200:shift'),
-  tests.id('emp.eko'), 'PST-T1-261107-0901', '[{"sku":"MNM-AIR-600","qty":"2"}]'::jsonb, 'completed', 1,
+  tests.id('emp.eko'), 'PST-T1-261107-0901', '[{"sku":"MNM-AIR-600","qty":"2"}]'::jsonb, 'completed', 2,
   '{"payments":[{"method":"qris_dynamic"}]}'::jsonb));
+
+select public.sync_push(tests.uuid('200:hold'), 'order', 'upsert',
+  (select value from t_v where name = 'order') || '{"status":"held","version":1,"payments":[],"paid_total":0}'::jsonb);
 
 create or replace function pg_temp.charge(p_amount bigint default null, p_id uuid default null)
 returns jsonb language sql as $$
@@ -37,7 +40,7 @@ returns jsonb language sql as $$
     'store_id', tests.id('store.pst'),
     'payment_method_id', (select value #>> '{}' from t_v where name = 'method'),
     'order_id', tests.uuid('200:order'),
-    'order_number', 'PST-T1-261107-0901',
+    'order_number', 'PST-T1-261107-0901', 'order_version', 1,
     'amount', coalesce(p_amount, (select (value -> 'payments' -> 0 ->> 'amount')::bigint from t_v where name = 'order')))
 $$;
 create or replace function pg_temp.pay_id() returns uuid language sql as $$
@@ -97,8 +100,14 @@ select ok(exists (select 1 from public.audit_log where action = 'payment.gateway
 
 -- A paid charge without a sale, and a late payment after expiry --------------------------------------
 select tests.act_as(tests.id('user.device_pst'));
-select public.gateway_charge_open(pg_temp.charge(15000, tests.uuid('200:orphan')));
-select public.gateway_charge_open(pg_temp.charge(7000, tests.uuid('200:late')));
+-- Distinct held bills for the unmatched and late payments.
+select public.sync_push(tests.uuid('200:hold:' || x), 'order', 'upsert',
+  tests.order_payload(tests.uuid('200:bill:' || x), tests.id('store.pst'), tests.uuid('200:shift'),
+    tests.id('emp.eko'), 'PST-200-' || x, '[{"sku":"MNM-AIR-600","qty":"4"}]', 'held', 1))
+from (values ('orphan'), ('late')) q(x);
+select public.gateway_charge_open(pg_temp.charge(amount, tests.uuid('200:' || x)) ||
+  jsonb_build_object('order_id', tests.uuid('200:bill:' || x), 'order_number', 'PST-200-' || x))
+from (values ('orphan',15000), ('late',7000)) q(x,amount);
 select pg_temp.act_as_service();
 select public.gateway_charge_settle(tests.uuid('200:orphan'), 'paid', 15000, 'mt-trx-2');
 select public.gateway_charge_settle(tests.uuid('200:late'), 'expired');

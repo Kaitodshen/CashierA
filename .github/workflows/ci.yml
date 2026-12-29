@@ -18,44 +18,56 @@ jobs:
   database:
     name: Database (pgTAP on PGlite)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: tools/db-test/package-lock.json
       - run: npm ci
         working-directory: tools/db-test
-      - run: npm test
+      - run: npm test -- --gateway
         working-directory: tools/db-test
 
   functions:
     name: Edge Function logic
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       - run: npm test
         working-directory: supabase/functions
-      - uses: denoland/setup-deno@v2
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
-          deno-version: v2.x
+          deno-version: v2.9.10
       - name: Deno type-check Edge Functions
         run: >-
-          deno check
+          deno check --frozen --lock=supabase/functions/deno.lock
           supabase/functions/qris-create/index.ts
+          supabase/functions/qris-status/index.ts
+          tools/payments/recheck.ts
           supabase/functions/qris-cancel/index.ts
           supabase/functions/midtrans-webhook/index.ts
+          supabase/functions/staff-invite/index.ts
 
   flutter:
     name: Core, app, web build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822394602f02f9702ca52e9ed0b9b3ea8bf7 # v2.24.0
         with:
           flutter-version: 3.47.8
           channel: stable
@@ -71,7 +83,7 @@ jobs:
       - name: App
         working-directory: app
         run: |
-          flutter pub get
+          flutter pub get --enforce-lockfile
           dart format --output=none --set-exit-if-changed lib test
           flutter analyze --fatal-infos
           flutter test

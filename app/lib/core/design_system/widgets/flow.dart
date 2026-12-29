@@ -47,7 +47,7 @@ class FlowHeader extends StatelessWidget {
   });
 
   final String title;
-  final VoidCallback onBack;
+  final VoidCallback? onBack;
   final String? subtitle;
   final Widget? status;
   final List<Widget> actions;

@@ -11,6 +11,7 @@ import 'package:cashiera/core/providers.dart';
 import 'package:cashiera/core/session/session_controller.dart';
 import 'package:cashiera/features/printing/print_actions.dart';
 import 'package:cashiera/features/printing/settings_cards.dart';
+import 'package:cashiera/features/sell/presentation/sell_dialogs.dart';
 import 'package:cashiera/features/sell/presentation/sell_providers.dart';
 import 'package:cashiera_core/cashiera_core.dart';
 import 'package:flutter/foundation.dart';
@@ -139,6 +140,18 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
     }
   }
 
+  Future<bool> _authorized(String target) async {
+    final staff = ref.read(sessionControllerProvider).value?.staff;
+    if (staff == null) return false;
+    if (staff.can('device.manage')) return true;
+    final who = await showApprovalDialog(
+      context,
+      permission: 'device.manage',
+      reason: '${context.l10n.printerTitle} · $target',
+    );
+    return mounted && who != null;
+  }
+
   Future<void> _save() async {
     if (_busy) return;
     final l10n = context.l10n;
@@ -147,6 +160,14 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
     final slot = _slot;
     setState(() => _busy = true);
     try {
+      if (!await _authorized(
+        '${l10n.commonSave} · $slot · ${setting.connection.code} · '
+        '${setting.address} · ${setting.paperMm} mm'
+        '${setting.autoPrint ? ' · ${l10n.printerAutoPrint}' : ''}'
+        '${setting.opensCashDrawer ? ' · ${l10n.shiftOpenDrawer}' : ''}',
+      )) {
+        return;
+      }
       await ref.read(printerRepositoryProvider).save(setting, slot: slot);
       if (mounted) AppToast.success(context, l10n.printerSaved);
     } on Exception catch (e) {
@@ -163,14 +184,31 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
     if (setting == null) return;
     setState(() => _busy = true);
     try {
+      final saved = await ref
+          .read(printerRepositoryProvider)
+          .current(slot: _slot);
+      if (!mounted) return;
+      final changed =
+          saved?.connection != setting.connection ||
+          saved?.address != setting.address ||
+          saved?.name != setting.name ||
+          saved?.paperMm != setting.paperMm;
+      if (changed &&
+          !await _authorized('${l10n.printerTestTitle} · ${setting.address}')) {
+        return;
+      }
       final columns = EscPosEncoder.forPaper(setting.paperMm).columns;
+      final safeName = setting.name.replaceAll(RegExp(r'[\r\n]+'), ' ').trim();
+      final displayName = safeName.length > 80
+          ? safeName.substring(0, 80)
+          : safeName;
       await ref
           .read(printerServiceProvider)
           .print(
             testPageDocument(
               title: l10n.printerTestTitle,
               lines: [
-                setting.name,
+                displayName,
                 [
                   connectionLabel(l10n, setting.connection),
                   setting.address,
@@ -195,6 +233,7 @@ class _PrinterScreenState extends ConsumerState<PrinterScreen> {
     final slot = _slot;
     setState(() => _busy = true);
     try {
+      if (!await _authorized('${l10n.printerRemove} · $slot')) return;
       await ref.read(printerRepositoryProvider).remove(slot: slot);
       if (!mounted) return;
       if (_slot == slot) {

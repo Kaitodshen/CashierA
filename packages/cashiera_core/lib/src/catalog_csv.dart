@@ -29,6 +29,13 @@ const requiredCatalogColumns = [
 /// Same limit as the `import_catalog` RPC.
 const maxImportRows = 5000;
 
+/// Streaming caps for [decodeCsv] (above [maxImportRows] so the validator
+/// still reports [ImportIssueCode.tooManyRows] cleanly).
+const int maxCsvRows = maxImportRows + 500;
+const maxCsvColumns = 100;
+const maxCsvCellChars = 1024;
+const maxCatalogTextChars = 200;
+
 const _stockPrefix = 'stock_';
 
 enum ImportIssueCode {
@@ -187,7 +194,12 @@ List<String> catalogHeader(List<String> storeCodes) => [
 /// Indonesian locale writes `;`). The separator is detected from the first
 /// non-blank line. Trailing blank lines are omitted; internal blank rows are
 /// preserved so spreadsheet row numbers stay accurate.
-List<List<String>> decodeCsv(String text) {
+List<List<String>> decodeCsv(
+  String text, {
+  int maxRows = maxCsvRows,
+  int maxColumns = maxCsvColumns,
+  int maxCellChars = maxCsvCellChars,
+}) {
   var source = text;
   if (source.startsWith('\uFEFF')) source = source.substring(1);
   final delimiter = _detectDelimiter(source);
@@ -197,13 +209,26 @@ List<List<String>> decodeCsv(String text) {
   final field = StringBuffer();
   var inQuotes = false;
 
+  void writeChar(String ch) {
+    if (field.length >= maxCellChars) {
+      throw const FormatException('CSV cell exceeds maximum length');
+    }
+    field.write(ch);
+  }
+
   void endField() {
+    if (row.length >= maxColumns) {
+      throw const FormatException('CSV row exceeds maximum columns');
+    }
     row.add(field.toString());
     field.clear();
   }
 
   void endRow() {
     endField();
+    if (rows.length >= maxRows) {
+      throw const FormatException('CSV exceeds maximum rows');
+    }
     rows.add(row);
     row = <String>[];
   }
@@ -213,13 +238,13 @@ List<List<String>> decodeCsv(String text) {
     if (inQuotes) {
       if (c == '"') {
         if (i + 1 < source.length && source[i + 1] == '"') {
-          field.write('"');
+          writeChar('"');
           i++;
         } else {
           inQuotes = false;
         }
       } else {
-        field.write(c);
+        writeChar(c);
       }
     } else if (c == '"' && field.isEmpty) {
       inQuotes = true;
@@ -229,8 +254,11 @@ List<List<String>> decodeCsv(String text) {
       if (c == '\r' && i + 1 < source.length && source[i + 1] == '\n') i++;
       endRow();
     } else {
-      field.write(c);
+      writeChar(c);
     }
+  }
+  if (inQuotes) {
+    throw const FormatException('Unclosed quoted field in CSV');
   }
   if (field.isNotEmpty || row.isNotEmpty) endRow();
   while (rows.isNotEmpty && rows.last.every((c) => c.trim().isEmpty)) {
@@ -290,29 +318,36 @@ String _detectDelimiter(String text) {
 }
 
 final _safeSignedNumber = RegExp(r'^-?\d+(?:\.\d+)?$');
+final _controlChars = RegExp(r'[\x00-\x1F\x7F]');
 
-String _neutralizeFormula(String value) {
+/// Prefixes values that spreadsheets interpret as formulas (`=`, `+`, `-`,
+/// `@`, optionally after leading whitespace, or leading `\t`, `\r`, `\n`) with
+/// `'`, while leaving plain unpadded signed numbers like `-12.5` untouched.
+String neutralizeSpreadsheetFormula(String value) {
   if (value.isEmpty) return value;
   final first = value.codeUnitAt(0);
+  if (first == 0x09 || first == 0x0A || first == 0x0D) {
+    return "'$value";
+  }
+  final trimmed = value.trimLeft();
+  if (trimmed.isEmpty) return value;
+  final lead = trimmed.codeUnitAt(0);
   final dangerous =
-      first == 0x3D || // '='
-      first == 0x2B || // '+'
-      first == 0x2D || // '-'
-      first == 0x40 || // '@'
-      first == 0x09 || // '\t'
-      first == 0x0D; // '\r'
+      lead == 0x3D || // '='
+      lead == 0x2B || // '+'
+      lead == 0x2D || // '-'
+      lead == 0x40; // '@'
   if (!dangerous) return value;
   if (first == 0x2D && _safeSignedNumber.hasMatch(value)) return value;
   return "'$value";
 }
 
 /// Encodes rows as CSV (comma separated, quotes only where needed, LF).
-/// Neutralizes spreadsheet formula prefixes (`=`, `+`, `@`, `\t`, `\r`, and
-/// non-numeric `-`) by prefixing `'`.
+/// Neutralizes spreadsheet formula prefixes via [neutralizeSpreadsheetFormula].
 String encodeCsv(List<List<String>> rows) {
   if (rows.isEmpty) return '';
   String quote(String raw) {
-    final v = _neutralizeFormula(raw);
+    final v = neutralizeSpreadsheetFormula(raw);
     return v.contains(RegExp('[",;\r\n]')) ? '"${v.replaceAll('"', '""')}"' : v;
   }
 
@@ -357,9 +392,18 @@ CatalogImport parseCatalogTable(
   final rawHeader = table[headerIndex];
   final headerRowNumber = headerIndex + 1;
   final header = rawHeader.map((h) => h.trim().toLowerCase()).toList();
+  final headerIndexByName = <String, int>{};
+  for (var i = 0; i < header.length; i++) {
+    final name = header[i];
+    if (name.isEmpty) continue;
+    if (headerIndexByName.containsKey(name)) {
+      throw FormatException('Duplicate column: ${rawHeader[i].trim()}');
+    }
+    headerIndexByName[name] = i;
+  }
   final issues = <ImportIssue>[];
   for (final column in requiredCatalogColumns) {
-    if (!header.contains(column)) {
+    if (!headerIndexByName.containsKey(column)) {
       issues.add(
         ImportIssue(
           headerRowNumber,
@@ -370,10 +414,14 @@ CatalogImport parseCatalogTable(
     }
   }
   final stockColumns = <int, String>{};
+  final seenStores = <String>{};
   for (var i = 0; i < header.length; i++) {
     if (!header[i].startsWith(_stockPrefix)) continue;
     final code = header[i].substring(_stockPrefix.length).toUpperCase();
     if (storeCodes.contains(code)) {
+      if (!seenStores.add(code)) {
+        throw FormatException('Duplicate store column: ${rawHeader[i].trim()}');
+      }
       stockColumns[i] = code;
     } else {
       issues.add(
@@ -410,8 +458,14 @@ CatalogImport parseCatalogTable(
     final before = issues.length;
 
     String cell(String column) {
-      final i = header.indexOf(column);
-      return i < 0 || i >= cells.length ? '' : cells[i].trim();
+      final i = headerIndexByName[column];
+      return i == null || i >= cells.length ? '' : cells[i].trim();
+    }
+
+    void checkText(String column, String value) {
+      if (value.length > maxCatalogTextChars || _controlChars.hasMatch(value)) {
+        throw FormatException('Invalid $column at row $rowNumber');
+      }
     }
 
     void issue(ImportIssueCode code, String column, [String? value]) =>
@@ -459,9 +513,11 @@ CatalogImport parseCatalogTable(
     }
 
     final productName = required('product_name');
+    if (productName.isNotEmpty) checkText('product_name', productName);
     final variantName = cell('variant_name').isEmpty
         ? 'Default'
         : cell('variant_name');
+    checkText('variant_name', variantName);
 
     final sku = required('sku');
     if (sku.isNotEmpty) {
@@ -482,6 +538,7 @@ CatalogImport parseCatalogTable(
     }
 
     final category = required('category');
+    if (category.isNotEmpty) checkText('category', category);
     final unit = required('unit').toLowerCase();
     if (unit.isNotEmpty && !unitCodes.contains(unit)) {
       issue(ImportIssueCode.unknownUnit, 'unit', cell('unit'));

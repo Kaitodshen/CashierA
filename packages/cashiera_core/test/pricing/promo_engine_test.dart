@@ -396,6 +396,31 @@ void main() {
       });
       expect(bill([line('a', 5000)], [emptyBundle]).itemDiscount, Money.zero);
     });
+
+    test('large quantities evaluate fast without per-unit allocation', () {
+      final b2g1 = promo('buy_x_get_y', {
+        'buy': {'scope': scope('product_ids', 'p-mie'), 'quantity': 2},
+        'get': {
+          'scope': scope('product_ids', 'p-mie'),
+          'quantity': 1,
+          'discount': percent(10000),
+        },
+      });
+      final b = bill(
+        [line('mie', 3500, qty: '90000', product: 'p-mie')],
+        [b2g1],
+      );
+      expect(b.itemDiscount, const Money(30000 * 3500));
+
+      final bundled = bill(
+        [
+          line('mie', 3500, qty: '100000', product: 'p-mie'),
+          line('telur', 28000, qty: '50000', variant: 'v-telur'),
+        ],
+        [paket()],
+      );
+      expect(bundled.itemDiscount, const Money(50000 * 1000));
+    });
   });
 
   group('tiered quantity', () {

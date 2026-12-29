@@ -384,25 +384,26 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
   }
 
   Future<void> _repay(CustomerRow c, Money owed) async {
+    if (_busy) return;
     final l10n = context.l10n;
     final ctx = ref.read(saleContextProvider);
     if (ctx == null) return;
-    final input = await showDialog<(Money, String, String?)>(
-      context: context,
-      builder: (_) => _RepayDialog(
-        name: c.name,
-        owed: owed,
-        methods: [
-          for (final o in ctx.config.paymentOptions)
-            if (o.kind != TenderKind.kasbon) o,
-        ],
-        hasShift: ctx.shiftId != null,
-      ),
-    );
-    if (input == null || !mounted) return;
-    final (amount, method, reference) = input;
     setState(() => _busy = true);
     try {
+      final input = await showDialog<(Money, String, String?)>(
+        context: context,
+        builder: (_) => _RepayDialog(
+          name: c.name,
+          owed: owed,
+          methods: [
+            for (final o in ctx.config.paymentOptions)
+              if (o.kind != TenderKind.kasbon && o.gateway == null) o,
+          ],
+          hasShift: ctx.shiftId != null,
+        ),
+      );
+      if (input == null || !mounted) return;
+      final (amount, method, reference) = input;
       final sync = ref.read(syncSchedulerProvider.notifier);
       final result = await ref
           .read(kasbonServiceProvider)
@@ -420,6 +421,9 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
         l10n.repayDone(amount.format(), result.balanceAfter.format()),
       );
       final printer = await ref.read(printerRepositoryProvider).current();
+      if (printer != null && method == 'cash' && mounted) {
+        await openDrawerIfAny(context, ref);
+      }
       if (!mounted) return;
       if (printer != null) {
         await printSlip(
@@ -427,7 +431,6 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
           ref,
           kasbonSlipDocument(
             kasbonSlip(l10n, ctx.config, c.name, ctx.staff.fullName, result),
-            openDrawer: method == 'cash',
           ),
         );
       }
@@ -747,6 +750,7 @@ class _RepayDialogState extends State<_RepayDialog> {
   final _reference = TextEditingController();
   late String? _method = _types.contains('cash') ? 'cash' : _types.firstOrNull;
   String? _error;
+  String? _refError;
 
   List<String> get _types => [
     for (final m in kasbonRepaymentMethods)
@@ -754,6 +758,10 @@ class _RepayDialogState extends State<_RepayDialog> {
           (m == 'cash' || widget.methods.any((o) => o.kind.code == m)))
         m,
   ];
+
+  bool _requiresReference(String method) =>
+      method != 'cash' &&
+      widget.methods.any((o) => o.kind.code == method && o.requiresReference);
 
   @override
   void dispose() {
@@ -773,13 +781,24 @@ class _RepayDialogState extends State<_RepayDialog> {
         ? RepaymentProblem.exceedsBalance
         : null;
     if (problem != null) {
-      setState(() => _error = repaymentProblemText(l10n, problem));
+      setState(() {
+        _error = repaymentProblemText(l10n, problem);
+        _refError = null;
+      });
+      return;
+    }
+    final refText = _reference.text.trim();
+    if (_requiresReference(method) && refText.isEmpty) {
+      setState(() {
+        _error = null;
+        _refError = l10n.payReferenceRequired(refundMethodLabel(l10n, method));
+      });
       return;
     }
     Navigator.pop(context, (
       Money(amount),
       method,
-      _reference.text.trim().isEmpty ? null : _reference.text.trim(),
+      refText.isEmpty ? null : refText,
     ));
   }
 
@@ -838,7 +857,10 @@ class _RepayDialogState extends State<_RepayDialog> {
                       key: Key('repay-method-$m'),
                       label: Text(refundMethodLabel(l10n, m)),
                       selected: m == _method,
-                      onSelected: (_) => setState(() => _method = m),
+                      onSelected: (_) => setState(() {
+                        _method = m;
+                        _refError = null;
+                      }),
                     ),
                 ],
               ),
@@ -846,7 +868,10 @@ class _RepayDialogState extends State<_RepayDialog> {
                 TextField(
                   key: const Key('repay-reference'),
                   controller: _reference,
-                  decoration: InputDecoration(labelText: l10n.repayReference),
+                  decoration: InputDecoration(
+                    labelText: l10n.repayReference,
+                    errorText: _refError,
+                  ),
                 ),
             ],
           ),

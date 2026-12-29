@@ -1164,7 +1164,13 @@
       }
     }
   },
-  "drawerOpened": "Laci dibuka.",
+  "drawerOpened": "Perintah buka laci dikirim.",
+  "drawerCheck": "Periksa laci. Jika tetap tertutup, minta persetujuan untuk membukanya secara terpisah.",
+  "printBusy": "Struk sedang dikirim.",
+  "printPending": "Penjualan tersimpan. Periksa printer dan coba cetak struk saja.",
+  "printCheckPaper": "Hasil belum pasti. Periksa kertas atau berkas yang dibagikan sebelum membuat salinan. Jangan tagih lagi.",
+  "printCheckedCopy": "Sudah diperiksa, buat salinan",
+  "receiptFound": "Struk ditemukan, tanpa salinan",
   "drawerNotSet": "Printer ini tidak diatur untuk membuka laci. Ubah di Pengaturan printer.",
   "closeTitle": "Tutup shift",
   "closeCountByNotes": "Hitung per pecahan",
@@ -1366,7 +1372,7 @@
   },
   "refundRestock": "Kembalikan ke stok",
   "refundRestockHint": "Matikan untuk barang rusak yang dibuang.",
-  "refundMethod": "Dikembalikan lewat",
+  "refundMethod": "Metode awal dan sisa yang bisa dikembalikan",
   "refundViaCash": "Tunai",
   "refundViaQris": "QRIS",
   "refundViaCard": "Kartu",
@@ -1440,6 +1446,12 @@
     }
   },
   "refundSlipMethod": "Dikembalikan: {method}",
+  "refundSlipPending": "Menunggu refund penyedia ({method})",
+  "@refundSlipPending": {
+    "placeholders": {
+      "method": { "type": "String" }
+    }
+  },
   "@refundSlipMethod": {
     "placeholders": {
       "method": {
@@ -2634,8 +2646,13 @@
       }
     }
   },
-  "qrisLeave": "Tetap keluar",
-  "qrisLeft": "QR belum dibatalkan. Pastikan pelanggan tidak membayarnya. Kalau terbayar, muncul di back office sebagai dibayar tanpa penjualan.",
+  "qrisCheckStatus": "Periksa status QRIS",
+  "refundMethodLimit": "Nominal melebihi sisa pembayaran lewat metode ini. Kurangi retur atau pilih metode pembayaran awal lainnya.",
+  "refundExternalDue": "Retur hanya dicatat di kasir. Kembalikan dana melalui penyedia pembayaran awal dan periksa hasilnya.",
+  "independentApproval": "Retur harus disetujui oleh petugas lain yang berwenang.",
+  "shiftUnfinishedSplit": "Selesaikan pembayaran di menu Tersimpan sebelum menutup shift. Jangan menagih pembayaran yang sama dua kali.",
+  "qrisLeave": "Simpan tagihan",
+  "qrisLeft": "QRIS belum dibatalkan. Buka kembali tagihan di menu Tersimpan sebelum menerima pembayaran lain.",
   "qrisNotSaved": "Pembayaran QRIS sudah masuk, tetapi bill belum tersimpan ({reason}). Selesaikan penjualannya sekarang.",
   "@qrisNotSaved": {
     "placeholders": {
@@ -2644,7 +2661,7 @@
       }
     }
   },
-  "gatewayReturnDue": "Kembalikan {amount}",
+  "gatewayReturnDue": "Periksa retur {amount}",
   "@gatewayReturnDue": {
     "placeholders": {
       "amount": {
@@ -2663,7 +2680,7 @@
       }
     }
   },
-  "gatewayReturnHint": "Penjualan ini di-void atau di-refund lewat QRIS. Aplikasi tidak mengirim uang kembali: periksa satu per satu di dashboard Midtrans. Daftar ini tetap menampilkannya setelah uang dikembalikan.",
+  "gatewayReturnHint": "Kasir mencatat retur tanpa mengirim dana. Periksa transaksi asal dan riwayat pengembalian di Midtrans. Retur manual bisa tetap muncul sampai bukti terverifikasi. Jangan mengembalikan dana dua kali.",
   "sellStockLow": "Sisa {qty}",
   "@sellStockLow": {
     "placeholders": {

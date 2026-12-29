@@ -35,6 +35,7 @@ class OrderRefundInfo {
     required this.refundable,
     required this.refunds,
     required this.paidMethodTypes,
+    required this.remainingByMethod,
   });
 
   final List<RefundLineInfo> lines;
@@ -45,15 +46,20 @@ class OrderRefundInfo {
 
   /// Method types the customer paid with, kasbon excluded.
   final Set<String> paidMethodTypes;
+  final Map<String, int> remainingByMethod;
+
+  int available(String method) => (remainingByMethod[method] ?? 0).clamp(
+    0,
+    refundable.rupiah < 0 ? 0 : refundable.rupiah,
+  );
 
   bool get fullyRefunded =>
       refundable.rupiah <= 0 ||
       lines.every((l) => l.line.remainingQuantity.milli <= 0);
 }
 
-/// Earned points taken back by each refund of a sale, in order: each is
-/// ⌊earned × amount / grand total⌋, never more than is left
-/// (`app.sync_refund_create`).
+/// Match the server's cumulative rounding. The final refund of a sale
+/// reverses all earned points, including fractions from earlier returns.
 List<int> pointsReversedByRefunds({
   required Map<String, dynamic> payload,
   required List<int> refundAmounts,
@@ -61,12 +67,14 @@ List<int> pointsReversedByRefunds({
   final earned = (payload['points_earned'] as num? ?? 0).toInt();
   final grand = (payload['grand_total'] as num? ?? 0).toInt();
   var taken = 0;
+  var cumulative = 0;
   return [
     for (final amount in refundAmounts)
       () {
         if (earned <= 0 || grand <= 0) return 0;
-        final share = earned * amount ~/ grand;
-        final points = share < earned - taken ? share : earned - taken;
+        cumulative += amount;
+        final target = (earned * cumulative ~/ grand).clamp(0, earned);
+        final points = target - taken;
         taken += points;
         return points < 0 ? 0 : points;
       }(),
@@ -163,14 +171,34 @@ class RefundService {
         (payload['paid_total'] as num? ?? 0).toInt() +
         (kasbon?.paidAmount ?? 0);
     final refunded = refunds.fold(0, (a, r) => a + r.amount);
+    final remaining = <String, int>{};
+    void apply(String method, int amount) {
+      remaining[method] = (remaining[method] ?? 0) + amount;
+    }
+
+    for (final raw in payload['payments'] as List? ?? const []) {
+      final p = raw as Map;
+      if (p['method_type'] == 'kasbon' || (p['status'] ?? 'paid') != 'paid') {
+        continue;
+      }
+      apply(p['method_type'] as String, p['amount'] as int);
+    }
+    final repayments = await (_db.select(
+      _db.localReceivablePayments,
+    )..where((r) => r.orderId.equals(order.id))).get();
+    for (final p in repayments) {
+      apply(p.methodType, p.amount);
+    }
+    final received = remaining.keys.toSet();
+    for (final r in refunds) {
+      apply(r.methodType, -r.amount);
+    }
     return OrderRefundInfo(
       lines: lines,
       refundable: Money(paid - refunded),
       refunds: refunds,
-      paidMethodTypes: {
-        for (final p in payload['payments'] as List? ?? const [])
-          if ((p as Map)['method_type'] != 'kasbon') p['method_type'] as String,
-      },
+      paidMethodTypes: received,
+      remainingByMethod: remaining,
     );
   }
 
@@ -195,10 +223,14 @@ class RefundService {
     if (!approver.can('pos.refund')) {
       throw const PosPermissionException('pos.refund');
     }
+    if (approver.employeeId == ctx.staff.employeeId) {
+      throw const PosStateException('independent_approval');
+    }
     if (!refundMethodTypes.contains(methodType)) {
       throw const PosStateException('refund_method');
     }
-    if (methodType == 'cash' && ctx.shiftId == null) {
+    final shiftId = ctx.shiftId;
+    if (shiftId == null) {
       throw const PosStateException('shift_required');
     }
     final why = reason.trim();
@@ -219,6 +251,17 @@ class RefundService {
         refundable: current.refundable,
       );
       if (plan.problem != null) throw RefundRejected(plan.problem!);
+      if (plan.total.rupiah > current.available(methodType)) {
+        throw const PosStateException('refund_method_limit');
+      }
+      final shift = await (_db.select(
+        _db.localShifts,
+      )..where((s) => s.id.equals(shiftId))).getSingleOrNull();
+      if (shift == null ||
+          shift.status != 'open' ||
+          shift.storeId != ctx.config.storeId) {
+        throw const PosStateException('shift_closed');
+      }
 
       final now = clock.now();
       final number = await nextDocumentNumber(_db, ctx, now, kind: 'refund');

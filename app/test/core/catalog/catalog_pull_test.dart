@@ -42,13 +42,15 @@ class FakeSource implements CatalogSource {
     final rows =
         (tables[spec.table] ?? [])
             .where(
-              (r) => !DateTime.parse(r['updated_at'] as String).isBefore(since),
+              (r) =>
+                  !DateTime.parse(r[spec.cursorColumn] as String)
+                      .isBefore(since),
             )
             .where((r) => !spec.storeScoped || r['store_id'] == storeId)
             .toList()
           ..sort(
-            (a, b) => (a['updated_at'] as String).compareTo(
-              b['updated_at'] as String,
+            (a, b) => (a[spec.cursorColumn] as String).compareTo(
+              b[spec.cursorColumn] as String,
             ),
           );
     return rows.skip(offset).take(limit).toList();

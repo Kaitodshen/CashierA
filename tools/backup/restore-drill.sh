@@ -19,11 +19,23 @@ if [[ ! "$RESTORE_DB_URL" =~ $local_url ]]; then
   echo "refusing: use a localhost PostgreSQL URI with a database name and no query parameters" >&2
   exit 2
 fi
-# libpq can otherwise use an inherited address independently of the URL host.
-unset PGHOSTADDR PGSERVICE
+# libpq can otherwise use inherited settings independently of the URL host.
+unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS PGPASSFILE
 
 if [ -f "$dump.sha256" ]; then
-  (cd "$(dirname "$dump")" && sha256sum -c "$(basename "$dump").sha256")
+  dump_base="$(basename -- "$dump")"
+  sha_lines=0
+  sha_entry=""
+  while IFS= read -r line || [ -n "$line" ]; do
+    sha_lines=$((sha_lines + 1))
+    sha_entry="$line"
+  done < "$dump.sha256"
+  sha_re='^([0-9a-fA-F]{64})  (.+)$'
+  if [ "$sha_lines" -ne 1 ] || [[ ! "$sha_entry" =~ $sha_re ]] || [ "${BASH_REMATCH[2]}" != "$dump_base" ]; then
+    echo "refusing: checksum file $dump.sha256 must contain a single '<64-hex>  $dump_base' entry" >&2
+    exit 1
+  fi
+  (cd "$(dirname -- "$dump")" && sha256sum -c -- "$dump_base.sha256")
 elif [ "${ALLOW_MISSING_CHECKSUM:-0}" = "1" ]; then
   echo "warning: skipping missing checksum file $dump.sha256 (ALLOW_MISSING_CHECKSUM=1)" >&2
 else
