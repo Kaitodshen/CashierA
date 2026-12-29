@@ -34,9 +34,10 @@ This folder is the complete server side so far: the Phase 1 schema, row level se
 | `migrations/20261229000400_security_hardening_part2.sql` | 6-digit PIN enforcement (bcrypt cost 12), branch `device_staff()` owner hash opt-in, and dual-control enforcement on post-print voids and no-sale drawer openings |
 | `migrations/20261229000500_gateway_charge_report.sql` | QRIS totals for the full reporting period with paged detail rows |
 | `migrations/20261229000600_payment_write_privileges.sql` | Restrict direct changes to payment, refund, sync and audit records |
+| `migrations/20261229000700_normalize_client_grants.sql` | Remove extra table and counter privileges inherited from automatic grants. Preserve the seven QRIS tracking columns for paired terminals. |
 | `functions/qris-create`, `functions/qris-status`, `functions/qris-cancel`, `functions/midtrans-webhook`, `functions/staff-invite` | [Provider testing](../docs/phase-2-provider-verification.md) and [sandbox deployment](../docs/release/deploy.md); allowlisted CORS (`ALLOWED_ORIGINS` / `SITE_URL`), 64 KB body limit, webhook lookup short-circuit and cancel cooldown |
 | `seed.sql` | Demo data. The demo sign-ins and PINs are listed in its header |
-| `tests/database/*.test.sql` | 27 pgTAP files, 630 assertions |
+| `tests/database/*.test.sql` | 30 pgTAP files, 667 assertions |
 
 ## 1. Test it on this PC (no Docker)
 
@@ -48,7 +49,7 @@ npm install
 npm test
 ```
 
-Use `node run.mjs --only 030` for a single suite. Use `node run.mjs --gateway --stress` to exercise simulated Midtrans notifications and offline sync. Run `node run.mjs --legacy-staff` separately to check the upgrade with an existing four-column staff directory.
+Use `node run.mjs --only 030` for a single suite. Use `node run.mjs --gateway --stress` to exercise simulated Midtrans notifications and offline sync. Run `node run.mjs --legacy-staff --hosted-grants --gateway --stress` separately to test the upgrade with an existing four-column staff directory and [automatic grants](https://supabase.com/docs/guides/api/securing-your-api). Both fixtures are only for disposable local databases. The migrations leave project defaults in place, so specify privileges for new objects and run both configurations after schema changes.
 
 ## 2. Use a hosted Supabase project
 

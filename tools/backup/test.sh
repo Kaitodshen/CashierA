@@ -34,6 +34,9 @@ createdb restored
 sql() { psql -XqAt -v ON_ERROR_STOP=1 "$@"; }
 
 sql -d original -f tools/db-test/supabase-shim.sql
+# Simulate a source project with automatic grants. The restore target
+# starts with plain PostgreSQL defaults so the dump must preserve the ACLs.
+sql -d original -f tools/db-test/hosted-grants.sql
 # Roles are global to this cluster.
 sed '/^create role /d' tools/db-test/supabase-shim.sql | sql -d restored
 for file in supabase/migrations/*.sql supabase/seed.sql; do
@@ -152,6 +155,20 @@ cp "$dump.sha256" "$BACKUP_DIR/spoof.dump.sha256"
 if tools/backup/restore-drill.sh "$BACKUP_DIR/spoof.dump"; then exit 1; fi
 rm -f "$BACKUP_DIR/spoof.dump" "$BACKUP_DIR/spoof.dump.sha256"
 tools/backup/restore-drill.sh "$dump"
+# Confirm that the restored database also enforces the payment and
+# staff RPC boundaries and the terminal's QRIS column permissions.
+{
+  echo 'set search_path to public, extensions;'
+  cat tools/db-test/pgtap-shim.sql
+  for suite in supabase/tests/database/{250_service_permissions,260_client_grants}.test.sql; do
+    sed '/^create extension if not exists pgtap/d' "$suite"
+    echo
+  done
+} | sql -d restored > "$scratch/permissions.tap"
+if grep -E '^(not ok |# Looks like)' "$scratch/permissions.tap"; then exit 1; fi
+[[ "$(grep -c '^1\.\.' "$scratch/permissions.tap")" -eq 2 ]]
+grep -q '^ok ' "$scratch/permissions.tap"
+echo "Restored permission checks: $(grep -c '^ok ' "$scratch/permissions.tap")"
 for database in original restored; do
   sql -d "$database" > "$scratch/$database.check" <<'SQL'
 -- Compare all business and sign-in rows, independent of physical ordering.

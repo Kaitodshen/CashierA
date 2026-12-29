@@ -52,7 +52,7 @@ Managers get their back-office login by email from **Settings → Staff → Invi
 
 ## 2. Midtrans (dynamic QRIS)
 
-1. Start with a separate sandbox project. Drain outstanding charges and sync queued sales, refunds and shift changes before an upgrade. Apply migrations through `20261229000600_payment_write_privileges.sql`. Use the matching register build for versioned holds, separate refund approval, open shifts and variance notes. For a verification-only store, enable dynamic QRIS and cash, then explicitly disable manual electronic methods. Refresh the terminal catalog before testing. Queued manual electronic sales will be rejected if their method has since been disabled.
+1. Start with a separate sandbox project. Drain outstanding charges and sync queued sales, refunds and shift changes before an upgrade. Apply migrations through `20261229000700_normalize_client_grants.sql`. Use the matching register build for versioned holds, separate refund approval, open shifts and variance notes. For a verification-only store, enable dynamic QRIS and cash, then explicitly disable manual electronic methods. Refresh the terminal catalog before testing. Queued manual electronic sales will be rejected if their method has since been disabled.
 2. Use the project's secret manager to configure `MIDTRANS_SERVER_KEY`, `MIDTRANS_SIGNATURE_SECRET_KEY` and `MIDTRANS_MERCHANT_ID` for one sandbox merchant. Obtain each value separately. See [Midtrans access keys](https://docs.midtrans.com/docs/access-keys). Keep secrets out of the app, shell history, chat and version control. Set `MIDTRANS_IS_PRODUCTION=false` and `QRIS_EXPIRY_MINUTES=15`.
 3. With the CLI linked to the sandbox project, deploy the four payment functions and the staff invitation function.
 

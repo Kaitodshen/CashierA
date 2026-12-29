@@ -6,6 +6,7 @@
 //   node run.mjs --only 020      # tests whose file name contains "020"
 //   node run.mjs --gateway --stress  # simulated QRIS and offline queue bursts
 //   node run.mjs --legacy-staff      # upgrade a four-column staff_overview
+//   node run.mjs --hosted-grants     # start with automatic public-schema grants
 //
 // Exit code 0 = everything passed.
 
@@ -60,6 +61,10 @@ const started = Date.now();
 const db = await PGlite.create({ extensions: { pgcrypto } });
 
 await applyFile(db, join(here, 'supabase-shim.sql'), { transaction: false });
+if (args.includes('--hosted-grants')) {
+  await applyFile(db, join(here, 'hosted-grants.sql'));
+  console.log('✓ simulated automatic grants on new public objects');
+}
 
 const migrations = sqlFiles(join(supabaseDir, 'migrations'), '.sql');
 const legacyStaff = args.includes('--legacy-staff');

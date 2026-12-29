@@ -8,10 +8,10 @@ create temporary table server_functions as
 select p.oid, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public' and p.proname in (
   'gateway_charge_attach', 'gateway_charge_settle', 'gateway_charge_claim_check',
-  'gateway_charge_claim_cancel', 'gateway_charges_due', 'gateway_record_return',
+  'gateway_charge_claim_cancel', 'gateway_charges_due', 'gateway_record_return', 'gateway_charge_log_mismatch',
   'link_staff_login', 'audit_staff_invite_resend'
 );
-select is((select count(distinct proname)::int from server_functions), 8,
+select is((select count(distinct proname)::int from server_functions), 9,
   'all payment and staff service operations exist');
 select ok((select bool_and(has_function_privilege('service_role', oid, 'EXECUTE')) from server_functions),
   'the service can perform its work');
