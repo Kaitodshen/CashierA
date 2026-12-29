@@ -53,4 +53,4 @@ Desk menyimpan konfigurasi publik dan waktu konfirmasi di `%APPDATA%\CashierA\de
 
 ## Membangun ulang Desk
 
-Gunakan Flutter 3.47.8, Go 1.25 atau lebih baru dan Bash pada Linux. Dari root repositori jalankan `bash tools/desk/build.sh`. EXE dihasilkan di `tools/desk/CashierA-Desk.exe`. Desk memuat hasil build web dari repositori yang sama. Perubahan pada web yang dihosting terpisah memerlukan build ulang Desk. Admin web mandiri tetap dapat di-deploy sesuai panduan rilis dengan konfigurasi publik saat build.
+Gunakan Flutter 3.50.0, Go 1.25 atau lebih baru dan Bash pada Linux. Dari root repositori jalankan `bash tools/desk/build.sh`. EXE dihasilkan di `tools/desk/CashierA-Desk.exe`. Desk memuat hasil build web dari repositori yang sama. Perubahan pada web yang dihosting terpisah memerlukan build ulang Desk. Admin web mandiri tetap dapat di-deploy sesuai panduan rilis dengan konfigurasi publik saat build.
