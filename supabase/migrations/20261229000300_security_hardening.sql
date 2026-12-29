@@ -1888,6 +1888,8 @@ declare
   v_order_id uuid;
   c public.gateway_charges%rowtype;
   v_changed boolean := false;
+  v_settlement text;
+  v_paid_at timestamptz;
 begin
   if p_status not in ('pending', 'paid', 'failed', 'expired', 'cancelled') then
     perform app.fail('invalid_input', 'unknown status ' || coalesce(p_status, 'null'));
@@ -1913,10 +1915,24 @@ begin
   end if;
 
   if c.status <> 'paid' and p_status <> 'pending' and p_status <> c.status then
+    -- Record the time of settlement even when verification runs the next day.
+    -- https://docs.midtrans.com/docs/get-status-api-requests
+    if p_status = 'paid' then
+      v_settlement := trim(p_raw ->> 'settlement_time');
+      v_paid_at := case
+        when v_settlement ~ '^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(\.\d+)?$'
+          and pg_input_is_valid(v_settlement, 'timestamp')
+          then v_settlement::timestamp at time zone 'Asia/Jakarta'
+        when v_settlement ~ '^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:?\d\d)$'
+          and pg_input_is_valid(v_settlement, 'timestamptz')
+          then v_settlement::timestamptz
+        else now()
+      end;
+    end if;
     v_changed := true;
     update public.gateway_charges
        set status = p_status,
-           paid_at = case when p_status = 'paid' then now() end,
+           paid_at = v_paid_at,
            provider_ref = coalesce(p_transaction_id, provider_ref),
            raw = raw || jsonb_build_object(p_status, coalesce(p_raw, '{}'::jsonb)),
            updated_at = now()
@@ -2949,20 +2965,30 @@ set search_path = ''
 as $$
 declare
   v_store uuid;
+  v_target public.employees%rowtype;
+  v_email text := lower(btrim(p_email));
 begin
-  if exists (
-    select 1 from public.employees
-    where id = p_employee_id and (not is_active or (auth_user_id is not null and auth_user_id <> p_auth_user_id))
-  ) then
-    perform app.fail('already_linked', 'this employee is inactive or already has a login');
-  end if;
-
-  update public.employees
-     set auth_user_id = p_auth_user_id, email = lower(trim(p_email)), updated_at = now()
-   where id = p_employee_id;
+  -- Concurrent invitations must agree on the same login before either
+  -- updates the employee or records an invitation.
+  select * into v_target from public.employees where id = p_employee_id for update;
   if not found then
     perform app.fail('not_found', 'employee not found');
   end if;
+  if not v_target.is_active or (v_target.auth_user_id is not null
+      and v_target.auth_user_id is distinct from p_auth_user_id) then
+    perform app.fail('already_linked', 'this employee is inactive or already has a login');
+  end if;
+  if nullif(v_email, '') is null or not exists (
+    select 1 from auth.users u where u.id = p_auth_user_id and lower(u.email) = v_email
+      and u.is_anonymous is false and u.deleted_at is null
+  ) then
+    perform app.fail('invalid_email', 'invitation does not match the login');
+  end if;
+  if v_target.auth_user_id = p_auth_user_id then return; end if;
+
+  update public.employees
+     set auth_user_id = p_auth_user_id, email = v_email, updated_at = now()
+   where id = p_employee_id;
 
   select min(es.store_id::text)::uuid into v_store
   from public.employee_stores es where es.employee_id = p_employee_id;
@@ -3000,20 +3026,35 @@ revoke execute on function public.audit_staff_invite_resend(uuid, text, uuid) fr
 grant execute on function public.audit_staff_invite_resend(uuid, text, uuid) to service_role;
 
 -- L-1: Restrict staff_overview to holders of employee.manage.
-create or replace function public.staff_overview()
-returns table (employee_id uuid, has_pin boolean, login_confirmed boolean)
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select e.id,
-         exists (select 1 from public.employee_pins p where p.employee_id = e.id),
-         coalesce((select u.email_confirmed_at is not null from auth.users u where u.id = e.auth_user_id), false)
-  from public.employees e
-  where app.has_permission('employee.manage')
-    and app.can_see_employee(e.id);
-$$;
+-- Existing staff-management installations also expose can_manage. Retain
+-- the installed result type and its grants without dropping the RPC.
+do $upgrade$
+begin
+  if pg_get_function_result('public.staff_overview()'::regprocedure) =
+    'TABLE(employee_id uuid, has_pin boolean, login_confirmed boolean, can_manage boolean)' then
+    create or replace function public.staff_overview()
+    returns table (employee_id uuid, has_pin boolean, login_confirmed boolean, can_manage boolean)
+    language sql stable security definer set search_path = '' as $$
+      select e.id,
+             exists (select 1 from public.employee_pins p where p.employee_id = e.id),
+             exists (select 1 from auth.users u where u.id = e.auth_user_id and u.email_confirmed_at is not null),
+             app.can_manage_employee(app.current_employee_id(), e.id)
+      from public.employees e
+      where app.has_permission('employee.manage') and app.can_see_employee(e.id);
+    $$;
+  else
+    create or replace function public.staff_overview()
+    returns table (employee_id uuid, has_pin boolean, login_confirmed boolean)
+    language sql stable security definer set search_path = '' as $$
+      select e.id,
+             exists (select 1 from public.employee_pins p where p.employee_id = e.id),
+             exists (select 1 from auth.users u where u.id = e.auth_user_id and u.email_confirmed_at is not null)
+      from public.employees e
+      where app.has_permission('employee.manage') and app.can_see_employee(e.id);
+    $$;
+  end if;
+end;
+$upgrade$;
 
 -- =============================================================================
 -- 10. Customer/Loyalty RLS Tightening (M-6) & Storage SVG Removal (M-7)

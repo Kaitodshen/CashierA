@@ -32,6 +32,8 @@ This folder is the complete server side so far: the Phase 1 schema, row level se
 | `migrations/20261229000200_shift_reconciliation.sql` | Distinct refund approvers, original payment limits, shift close checks, allocation of split QRIS returns and verified evidence |
 | `migrations/20261229000300_security_hardening.sql` | Server-side catalog price/promo/voucher/discount/tax/rounding/modifier verification, device replacement & atomic staff creation guards, bounded deactivated-staff grace, goods receipt & PIN hygiene hardening, timestamp/size/RLS/audit/storage tightening |
 | `migrations/20261229000400_security_hardening_part2.sql` | 6-digit PIN enforcement (bcrypt cost 12), branch `device_staff()` owner hash opt-in, and dual-control enforcement on post-print voids and no-sale drawer openings |
+| `migrations/20261229000500_gateway_charge_report.sql` | QRIS totals for the full reporting period with paged detail rows |
+| `migrations/20261229000600_payment_write_privileges.sql` | Restrict direct changes to payment, refund, sync and audit records |
 | `functions/qris-create`, `functions/qris-status`, `functions/qris-cancel`, `functions/midtrans-webhook`, `functions/staff-invite` | [Provider testing](../docs/phase-2-provider-verification.md) and [sandbox deployment](../docs/release/deploy.md); allowlisted CORS (`ALLOWED_ORIGINS` / `SITE_URL`), 64 KB body limit, webhook lookup short-circuit and cancel cooldown |
 | `seed.sql` | Demo data. The demo sign-ins and PINs are listed in its header |
 | `tests/database/*.test.sql` | 27 pgTAP files, 630 assertions |
@@ -46,9 +48,11 @@ npm install
 npm test
 ```
 
-Expected output ends with `All 27 test files passed (630 assertions)`. To run a single file, use `node run.mjs --only 030` (or `--gateway` to include the simulated Midtrans integration).
+Use `node run.mjs --only 030` for a single suite. Use `node run.mjs --gateway --stress` to exercise simulated Midtrans notifications and offline sync. Run `node run.mjs --legacy-staff` separately to check the upgrade with an existing four-column staff directory.
 
 ## 2. Use a hosted Supabase project
+
+For a project that already has tables or migration history, start with the [existing-installation checks](../docs/release/checklist.md#existing-installations). The initial setup below assumes a fresh project.
 
 1. Create a project at supabase.com. Singapore (`ap-southeast-1`) is the closest region to Indonesia.
 2. Dashboard → **Authentication → Sign In / Providers** → turn on **Allow anonymous sign-ins**. Terminals need this to pair. For production, also turn on CAPTCHA (Cloudflare Turnstile).
@@ -251,6 +255,7 @@ Terminals pass `employee_id` (the PIN-verified user). Back-office callers always
 
 ## 9. What has and hasn't been verified
 
-- ✅ All 29 migrations, the seed, all 27 pgTAP test files (630 assertions), and the simulated QRIS gateway integration pass on PGlite (`node tools/db-test/run.mjs --gateway`). The Edge Function logic (`functions/_shared`) passes 45 Node tests (`node --test tests/*.test.ts`), and all 5 Deno entry points pass `deno check --frozen --lock=supabase/functions/deno.lock`. `140_shift_audit.test.sql` closes a shift built the same way as `cashiera_core/test/shift/server_fixture_test.dart`, so the terminal's X/Z report and the server's agree on one shared example. `130_pos.test.sql` books a sale priced by the Dart engine (`cashiera_core/test/pricing/server_fixture_test.dart` builds the same numbers), so the server and the terminal are checked against one shared example.
-- ⚠️ Hosted Supabase runs PostgreSQL 17. The SQL avoids PostgreSQL 18-only features, but it has **not yet been run on a real Supabase stack** (this PC has no Docker). Run `supabase db push --remote` plus `supabase test db --remote` on a staging project, or the local Docker stack, before going live.
+- CI runs the SQL tests twice on PGlite, first on a fresh database with a simulated QRIS provider and then with the legacy staff directory. The native PostgreSQL 17 drill checks concurrent synchronization and backup recovery. See the [audit report](../docs/release/reaudit.md) for the original baseline.
+- `140_shift_audit.test.sql` and `cashiera_core/test/shift/server_fixture_test.dart` compare terminal and server shift reports. `130_pos.test.sql` and `cashiera_core/test/pricing/server_fixture_test.dart` check the same priced sale.
+- Test on an isolated Supabase staging project before rollout. Keep demo accounts and the SQL test suite out of production.
 - ⚠️ The Supabase stand-ins in `tools/db-test/supabase-shim.sql` cover only what these migrations touch (auth users, JWT claims, storage tables, the realtime publication). They are not a full Supabase emulation.

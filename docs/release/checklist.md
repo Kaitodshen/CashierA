@@ -2,6 +2,13 @@
 
 Use a fresh copy for each release candidate. Record the commit, date, platform and results with the release notes.
 
+## Existing installations
+
+- [ ] Compare the target's migration versions and schema with the release. Reconcile any missing or out-of-order versions in a private staging copy before applying changes. Preserve the original migration sources and take a restorable backup. Do not mark migrations applied to silence a history mismatch.
+- [ ] Rehearse the upgrade with synthetic orders and pending payments. Confirm that existing paid timestamps, payment references, staff login links and store assignments are unchanged. Run `node tools/db-test/run.mjs --legacy-staff` for the four-column staff directory.
+- [ ] If version `20261229000300` was already applied from an earlier revision, review the installed functions and prepare a forward migration for any differences. Editing a file cannot upgrade a database that has already recorded that version.
+- [ ] Verify the five functions listed in [deployment](deploy.md#2-midtrans-dynamic-qris), including `qris-status`. Use a sandbox merchant for payment tests. Verify the status check, cancellation, signed webhook and return-evidence flow before switching any register.
+
 ## 1. Phase 10 code and migration checks
 
 - [ ] Confirm the release commit passes [CI](../../.github/workflows/ci.yml). Check formatting, analysis, core and app tests, database assertions, Node tests, Deno type checks and the web release build.

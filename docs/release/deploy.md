@@ -6,6 +6,8 @@ For the private iPad build and the Windows admin, follow [CashierA Desk and iPad
 
 ## 1. Supabase project
 
+These steps assume a **new project**. For an existing installation, follow the [upgrade checks](checklist.md#existing-installations) first. Stop if the remote migration history and repository disagree. A successful build alone does not establish that the database and Edge Functions are ready.
+
 1. Create a project on the **Pro plan** (the Free plan pauses idle projects and has no backups; risk R7 in the architecture). Pick the Singapore region (`ap-southeast-1`), the closest to Indonesia.
 2. Turn on **Authentication → Sign In / Providers → Allow anonymous sign-ins**, which terminals need to pair. Turn on CAPTCHA (Cloudflare Turnstile) as well.
 3. Link the project and push the schema from the repository root. CLI 3.0 targets the local database unless you pass `--remote`:
@@ -50,9 +52,9 @@ Managers get their back-office login by email from **Settings → Staff → Invi
 
 ## 2. Midtrans (dynamic QRIS)
 
-1. Start with a separate sandbox project. Drain outstanding charges and sync queued sales, refunds and shift changes before an upgrade. Apply migrations through `20261229000200_shift_reconciliation.sql`. Use the matching register build for versioned holds, separate refund approval, open shifts and variance notes. For a verification-only store, enable dynamic QRIS and cash, then explicitly disable manual electronic methods. Refresh the terminal catalog before testing. Queued manual electronic sales will be rejected if their method has since been disabled.
+1. Start with a separate sandbox project. Drain outstanding charges and sync queued sales, refunds and shift changes before an upgrade. Apply migrations through `20261229000600_payment_write_privileges.sql`. Use the matching register build for versioned holds, separate refund approval, open shifts and variance notes. For a verification-only store, enable dynamic QRIS and cash, then explicitly disable manual electronic methods. Refresh the terminal catalog before testing. Queued manual electronic sales will be rejected if their method has since been disabled.
 2. Use the project's secret manager to configure `MIDTRANS_SERVER_KEY`, `MIDTRANS_SIGNATURE_SECRET_KEY` and `MIDTRANS_MERCHANT_ID` for one sandbox merchant. Obtain each value separately. See [Midtrans access keys](https://docs.midtrans.com/docs/access-keys). Keep secrets out of the app, shell history, chat and version control. Set `MIDTRANS_IS_PRODUCTION=false` and `QRIS_EXPIRY_MINUTES=15`.
-3. With the CLI linked to the sandbox project, deploy all four functions.
+3. With the CLI linked to the sandbox project, deploy the four payment functions and the staff invitation function.
 
    ```bash
    npx supabase@3.0.0 functions deploy qris-create

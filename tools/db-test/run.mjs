@@ -5,6 +5,7 @@
 //   node run.mjs --migrate-only  # migrations + seed, no tests
 //   node run.mjs --only 020      # tests whose file name contains "020"
 //   node run.mjs --gateway --stress  # simulated QRIS and offline queue bursts
+//   node run.mjs --legacy-staff      # upgrade a four-column staff_overview
 //
 // Exit code 0 = everything passed.
 
@@ -61,9 +62,27 @@ const db = await PGlite.create({ extensions: { pgcrypto } });
 await applyFile(db, join(here, 'supabase-shim.sql'), { transaction: false });
 
 const migrations = sqlFiles(join(supabaseDir, 'migrations'), '.sql');
+const legacyStaff = args.includes('--legacy-staff');
+let legacyOid;
 for (const file of migrations) {
   await applyFile(db, file);
   console.log(`✓ migration ${basename(file)}`);
+  if (legacyStaff && basename(file) === '20261118002200_staff_invite.sql') {
+    await applyFile(db, join(here, 'legacy-staff.sql'));
+    legacyOid = (await db.query("select 'public.staff_overview()'::regprocedure::oid as id")).rows[0].id;
+  }
+}
+
+if (legacyStaff) {
+  const { rows: [rpc] } = await db.query(`
+    select p.oid, p.proargnames[4] as extra,
+           has_function_privilege('authenticated', p.oid, 'execute') as staff,
+           has_function_privilege('anon', p.oid, 'execute') as anon
+    from pg_proc p where p.oid = 'public.staff_overview()'::regprocedure`);
+  if (!legacyOid || rpc.oid !== legacyOid || rpc.extra !== 'can_manage' || !rpc.staff || rpc.anon) {
+    throw Error('staff_overview upgrade changed the installed RPC or its permissions');
+  }
+  console.log('✓ retained legacy staff_overview signature and grants');
 }
 
 const seed = join(supabaseDir, 'seed.sql');

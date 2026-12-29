@@ -3,7 +3,7 @@
 -- charge is paid for the same amount.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(22);
+select plan(26);
 
 create or replace function pg_temp.act_as_service()
 returns void language plpgsql as $$
@@ -81,8 +81,11 @@ select throws_ok($$ select public.gateway_charge_settle(pg_temp.pay_id(), 'paid'
   'a different amount is refused');
 select is(public.gateway_charge_status(pg_temp.pay_id()) ->> 'status', 'pending', '... and the charge stays pending');
 select is((select jsonb_build_array(r ->> 'status', (r ->> 'changed')::boolean)
-           from (select public.gateway_charge_settle(pg_temp.pay_id(), 'paid', pg_temp.amount(), 'mt-trx-1') as r) x),
+           from (select public.gateway_charge_settle(pg_temp.pay_id(), 'paid', pg_temp.amount(), 'mt-trx-1',
+             '{"settlement_time":"2026-11-30T17:52:03.125+08:00"}') as r) x),
   '["paid", true]'::jsonb, 'the webhook marks it paid');
+select is((select paid_at from public.gateway_charges where id = pg_temp.pay_id()),
+  '2026-11-30 09:52:03.125+00'::timestamptz, 'preserve explicit settlement offset and subsecond precision');
 select is(public.gateway_charge_settle(pg_temp.pay_id(), 'expired') ->> 'status', 'paid', 'a late expire never undoes paid');
 select is((public.gateway_charge_settle(pg_temp.pay_id(), 'paid', pg_temp.amount()) ->> 'changed')::boolean, false,
   'a repeated webhook changes nothing');
@@ -109,10 +112,18 @@ select public.gateway_charge_open(pg_temp.charge(amount, tests.uuid('200:' || x)
   jsonb_build_object('order_id', tests.uuid('200:bill:' || x), 'order_number', 'PST-200-' || x))
 from (values ('orphan',15000), ('late',7000)) q(x,amount);
 select pg_temp.act_as_service();
-select public.gateway_charge_settle(tests.uuid('200:orphan'), 'paid', 15000, 'mt-trx-2');
+select is((public.gateway_charge_settle(tests.uuid('200:orphan'), 'paid', 15000, 'mt-trx-2',
+    '{"settlement_time":"2026-02-30 09:45:00"}') ->> 'paid_at')::timestamptz,
+  now(), 'invalid settlement date falls back to the verification time');
 select public.gateway_charge_settle(tests.uuid('200:late'), 'expired');
-select is(public.gateway_charge_settle(tests.uuid('200:late'), 'paid', 7000, 'mt-trx-3') ->> 'status', 'paid',
+select is(public.gateway_charge_settle(tests.uuid('200:late'), 'paid', 7000, 'mt-trx-3',
+  '{"settlement_time":"2026-12-01 00:02:03","transaction_time":"2026-11-30 23:47:00"}') ->> 'status', 'paid',
   'money that arrives after expiry still counts');
+select is((public.gateway_charge_settle(tests.uuid('200:late'), 'paid', 7000, 'mt-trx-3',
+    '{"settlement_time":"2026-12-10T11:09:08Z"}') ->> 'paid_at')::timestamptz,
+  '2026-11-30 17:02:03+00'::timestamptz, 'WIB settlement survives a later duplicate notification');
+select is((public.gateway_charge_settle(tests.uuid('200:orphan'), 'paid', 15000, 'mt-trx-2') ->> 'paid_at')::timestamptz,
+  now(), 'a replay without a timestamp retains the recorded fallback');
 
 select tests.act_as(tests.id('user.manager_pst'));
 select is((select jsonb_agg(jsonb_build_array(amount, status, matched) order by amount)

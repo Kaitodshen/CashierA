@@ -32,6 +32,9 @@ jobs:
         working-directory: tools/db-test
       - run: npm test -- --gateway --stress
         working-directory: tools/db-test
+      - name: Verify the legacy staff directory upgrade
+        run: npm test -- --legacy-staff
+        working-directory: tools/db-test
       - name: Concurrent sync and backup round trip on isolated PostgreSQL 17
         run: >-
           docker run --rm --network none --user postgres

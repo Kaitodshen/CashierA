@@ -2,7 +2,7 @@
 -- PIN / login overview the back office reads.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(13);
+select plan(18);
 
 create or replace function pg_temp.act_as_service()
 returns void language plpgsql as $$
@@ -47,10 +47,28 @@ select throws_like($$ select public.link_staff_login(tests.id('emp.fitri'), gen_
 select tests.act_as_postgres();
 insert into auth.users (id, email, aud, role)
 values ('21000000-0000-4000-8000-000000000001', 'fitri@toko.id', 'authenticated', 'authenticated');
+insert into auth.users (id, email, aud, role, is_anonymous, deleted_at) values
+  (tests.uuid('210:anonymous'), 'anonymous@example.org', 'authenticated', 'authenticated', true, null),
+  (tests.uuid('210:deleted'), 'deleted@example.org', 'authenticated', 'authenticated', false, now()),
+  (tests.uuid('210:other'), 'other@example.org', 'authenticated', 'authenticated', false, null);
 
 select pg_temp.act_as_service();
+select throws_like($$ select public.link_staff_login(tests.id('emp.fitri'),
+  '21000000-0000-4000-8000-000000000001', 'other@example.org') $$, 'invalid_email%',
+  'an invitation must match the Auth login email');
+select throws_like($$ select public.link_staff_login(tests.id('emp.fitri'),
+  tests.uuid('210:anonymous'), 'anonymous@example.org') $$, 'invalid_email%',
+  'an anonymous terminal account cannot become a staff login');
+select throws_like($$ select public.link_staff_login(tests.id('emp.fitri'),
+  tests.uuid('210:deleted'), 'deleted@example.org') $$, 'invalid_email%',
+  'a deleted login cannot be linked');
 select lives_ok($$ select public.link_staff_login(tests.id('emp.fitri'),
   '21000000-0000-4000-8000-000000000001', 'Fitri@Toko.id') $$, 'the service role links the new login');
+select lives_ok($$ select public.link_staff_login(tests.id('emp.fitri'),
+  '21000000-0000-4000-8000-000000000001', 'fitri@toko.id') $$, 'retrying the same link is safe');
+select throws_like($$ select public.link_staff_login(tests.id('emp.fitri'),
+  tests.uuid('210:other'), 'other@example.org') $$, 'already_linked%',
+  'a later invitation cannot replace a linked employee login');
 
 select tests.act_as_postgres();
 select is(
