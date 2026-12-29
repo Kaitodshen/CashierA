@@ -5528,6 +5528,18 @@ abstract class AppLocalizations {
   /// **'Tidak ada pembayaran QRIS pada periode ini.'**
   String get gatewayEmpty;
 
+  /// No description provided for @gatewayNoUnmatched.
+  ///
+  /// In id, this message translates to:
+  /// **'Tidak ada pembayaran QRIS tanpa penjualan pada periode ini.'**
+  String get gatewayNoUnmatched;
+
+  /// No description provided for @gatewayReportFailed.
+  ///
+  /// In id, this message translates to:
+  /// **'Laporan pembayaran QRIS tidak dapat dimuat.'**
+  String get gatewayReportFailed;
+
   /// No description provided for @gatewayUnmatched.
   ///
   /// In id, this message translates to:

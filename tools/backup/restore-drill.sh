@@ -30,9 +30,10 @@ if [ -f "$dump.sha256" ]; then
     sha_lines=$((sha_lines + 1))
     sha_entry="$line"
   done < "$dump.sha256"
-  sha_re='^([0-9a-fA-F]{64})  (.+)$'
+  # Coreutils uses either a space (legacy text) or '*' (binary) mode marker.
+  sha_re='^([0-9a-fA-F]{64}) [ *](.+)$'
   if [ "$sha_lines" -ne 1 ] || [[ ! "$sha_entry" =~ $sha_re ]] || [ "${BASH_REMATCH[2]}" != "$dump_base" ]; then
-    echo "refusing: checksum file $dump.sha256 must contain a single '<64-hex>  $dump_base' entry" >&2
+    echo "refusing: checksum file $dump.sha256 must contain a single SHA-256 entry for $dump_base" >&2
     exit 1
   fi
   (cd "$(dirname -- "$dump")" && sha256sum -c -- "$dump_base.sha256")
@@ -71,7 +72,7 @@ empty="$(psql -XAt -v ON_ERROR_STOP=1 "$SCRUBBED_DB_URL" -c "
     and to_regclass('public.orders') is null
     and not exists (select from auth.users)
     and not exists (select from auth.identities)")"
-[[ "$empty" == t ]] || { echo "refusing: expected an empty scratch database" >&2; exit 2; }
+[[ "${empty%$'\r'}" == t ]] || { echo "refusing: expected an empty scratch database" >&2; exit 2; }
 
 # Explicit list order is important: auth.identities references auth.users.
 # Bootstrap the app schema in this same transaction. The platform already

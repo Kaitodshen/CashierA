@@ -30,8 +30,27 @@ jobs:
           cache-dependency-path: tools/db-test/package-lock.json
       - run: npm ci
         working-directory: tools/db-test
-      - run: npm test -- --gateway
+      - run: npm test -- --gateway --stress
         working-directory: tools/db-test
+      - name: Concurrent sync and backup round trip on isolated PostgreSQL 17
+        run: >-
+          docker run --rm --network none --user postgres
+          --volume "$PWD:/repo:ro" --workdir /repo
+          postgres:17-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+          bash tools/backup/test.sh --stress
+
+  desk:
+    name: Windows Desk
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: go test ./...
+        working-directory: tools/desk
+      - run: go vet ./...
+        working-directory: tools/desk
 
   functions:
     name: Edge Function logic
@@ -46,6 +65,7 @@ jobs:
           node-version: 24
       - run: npm test
         working-directory: supabase/functions
+      - run: node --test tools/pos-preview/serve.test.mjs
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: v2.9.10

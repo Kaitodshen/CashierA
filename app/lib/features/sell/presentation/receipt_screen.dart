@@ -76,7 +76,7 @@ class ReceiptView extends StatelessWidget {
     final l = receiptLabels(context.l10n);
     const ink = AppColors.text;
     const mono = TextStyle(
-      fontFamily: 'monospace',
+      fontFamily: AppFonts.mono,
       fontSize: 13,
       color: ink,
       height: 1.35,

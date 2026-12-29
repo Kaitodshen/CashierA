@@ -3285,6 +3285,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get gatewayEmpty => 'No QRIS payments in this period.';
 
   @override
+  String get gatewayNoUnmatched => 'No unmatched QRIS payments in this period.';
+
+  @override
+  String get gatewayReportFailed => 'Could not load the QRIS payment report.';
+
+  @override
   String get gatewayUnmatched => 'Paid, no sale';
 
   @override

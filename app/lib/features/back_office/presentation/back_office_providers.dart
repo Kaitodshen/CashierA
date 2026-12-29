@@ -171,14 +171,22 @@ PaymentsAdminRepository paymentsAdmin(Ref ref) =>
     PaymentsAdminRepository(ref.watch(supabaseClientProvider));
 
 @riverpod
-Future<List<GatewayChargeRow>> gatewayCharges(
+Future<GatewayChargeReport> gatewayCharges(
   Ref ref, {
   required DateTime from,
   required DateTime to,
   String? storeId,
+  bool onlyUnmatched = false,
+  String? before,
 }) => ref
     .watch(paymentsAdminProvider)
-    .gatewayCharges(from: from, to: to, storeId: storeId);
+    .gatewayCharges(
+      from: from,
+      to: to,
+      storeId: storeId,
+      onlyUnmatched: onlyUnmatched,
+      before: before,
+    );
 
 @Riverpod(keepAlive: true)
 StaffAdmin staffAdmin(Ref ref) =>

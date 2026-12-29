@@ -3239,6 +3239,14 @@ class AppLocalizationsId extends AppLocalizations {
   String get gatewayEmpty => 'Tidak ada pembayaran QRIS pada periode ini.';
 
   @override
+  String get gatewayNoUnmatched =>
+      'Tidak ada pembayaran QRIS tanpa penjualan pada periode ini.';
+
+  @override
+  String get gatewayReportFailed =>
+      'Laporan pembayaran QRIS tidak dapat dimuat.';
+
+  @override
   String get gatewayUnmatched => 'Dibayar, tanpa penjualan';
 
   @override

@@ -6,7 +6,7 @@ import { gatewayDb } from '../../supabase/functions/_shared/gateway-db.ts';
 import { createQris, refreshQris, cancelQris, handleNotification, recheckParked } from '../../supabase/functions/_shared/handlers.ts';
 import { signatureKey } from '../../supabase/functions/_shared/midtrans.ts';
 
-export async function verifyGateway(db) {
+export async function verifyGateway(db, { stress = false } = {}) {
   const terminal = 'b1000000-0000-4000-8000-000000000001';
   const second = randomUUID();
   const merchantId = 'DEMO-MERCHANT';
@@ -129,7 +129,18 @@ export async function verifyGateway(db) {
   provider.get(input.id).transaction_id = randomUUID();
   assert.equal((await notify(input.id)).status, 409);
   provider.get(input.id).transaction_id = original;
-  assert.equal((await notify(input.id)).body.changed, true);
+  if (stress) {
+    const deliveries = await Promise.all(Array.from({ length: 32 }, () => notify(input.id)));
+    for (const { status, body } of deliveries) {
+      assert.equal(status, 200);
+      assert.equal(body.status, 'paid');
+      assert.equal(typeof body.changed, 'boolean');
+    }
+    assert.equal(deliveries.filter(r => r.body.changed).length, 1);
+    console.log('✓ 32 simulated QRIS settlement deliveries, exactly one transition');
+  } else {
+    assert.equal((await notify(input.id)).body.changed, true);
+  }
   assert.equal((await notify(input.id)).body.changed, false);
   assert.equal((await sync('order', 'upsert', cash)).code, 'gateway_unconfirmed');
   assert.equal((await createQris(otherAttempt, deps())).body.error, 'balance_exceeded');
@@ -202,9 +213,17 @@ export async function verifyGateway(db) {
   assert.equal(returned.status, 'applied', JSON.stringify(returned));
   const due = () => db.transaction(async tx => {
     await tx.query("select tests.act_as(tests.id('user.manager_pst'))");
-    return (await tx.query(`select charge_id, return_due::int as due from
+    const detail = (await tx.query(`select charge_id, return_due::int as due from
       public.gateway_charge_list($1, current_date-1, current_date+1)
       where order_number=$2 order by paid_at,charge_id`, [store, bill.order_number])).rows;
+    const { report } = (await tx.query(`select public.gateway_charge_report(
+      $1, current_date-1, current_date+1) as report`, [store])).rows[0];
+    assert.equal(report.return_total, detail.reduce((sum, r) => sum + r.due, 0));
+    assert.equal(report.return_count, detail.filter(r => r.due > 0).length);
+    for (const row of detail) {
+      assert.equal(report.rows.find(r => r.charge_id === row.charge_id).return_due, row.due);
+    }
+    return detail;
   });
   const rows = await due();
   assert.equal(rows.length, 2);

@@ -145,6 +145,28 @@ void main() {
     final l10n = lookupAppLocalizations(const Locale('id'));
     final receipt = ReceiptData.fromOrder(order(), config);
 
+    test('the fallback business name does not repeat the store name', () {
+      final singleStore = PosConfig(
+        storeId: config.storeId,
+        storeCode: config.storeCode,
+        storeName: config.business.name,
+        utcOffsetMinutes: config.utcOffsetMinutes,
+        pricing: config.pricing,
+        taxName: config.taxName,
+        taxEnabled: config.taxEnabled,
+        discountApprovalBps: config.discountApprovalBps,
+        kasbonEnabled: config.kasbonEnabled,
+        receiptFooter: config.receiptFooter,
+        paperMm: config.paperMm,
+        business: config.business,
+        paymentOptions: config.paymentOptions,
+      );
+      expect(ReceiptData.fromOrder(order(), singleStore).headerLines, [
+        'CashierA',
+        'NPWP 01.234.567.8-901.000',
+      ]);
+    });
+
     test('reads back what was booked', () {
       expect(receipt.headerLines, [
         'CashierA',

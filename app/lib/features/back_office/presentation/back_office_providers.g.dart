@@ -2052,16 +2052,23 @@ final gatewayChargesProvider = GatewayChargesFamily._();
 final class GatewayChargesProvider
     extends
         $FunctionalProvider<
-          AsyncValue<List<GatewayChargeRow>>,
-          List<GatewayChargeRow>,
-          FutureOr<List<GatewayChargeRow>>
+          AsyncValue<GatewayChargeReport>,
+          GatewayChargeReport,
+          FutureOr<GatewayChargeReport>
         >
     with
-        $FutureModifier<List<GatewayChargeRow>>,
-        $FutureProvider<List<GatewayChargeRow>> {
+        $FutureModifier<GatewayChargeReport>,
+        $FutureProvider<GatewayChargeReport> {
   GatewayChargesProvider._({
     required GatewayChargesFamily super.from,
-    required ({DateTime from, DateTime to, String? storeId}) super.argument,
+    required ({
+      DateTime from,
+      DateTime to,
+      String? storeId,
+      bool onlyUnmatched,
+      String? before,
+    })
+    super.argument,
   }) : super(
          retry: null,
          name: r'gatewayChargesProvider',
@@ -2082,19 +2089,28 @@ final class GatewayChargesProvider
 
   @$internal
   @override
-  $FutureProviderElement<List<GatewayChargeRow>> $createElement(
+  $FutureProviderElement<GatewayChargeReport> $createElement(
     $ProviderPointer pointer,
   ) => $FutureProviderElement(pointer);
 
   @override
-  FutureOr<List<GatewayChargeRow>> create(Ref ref) {
+  FutureOr<GatewayChargeReport> create(Ref ref) {
     final argument =
-        this.argument as ({DateTime from, DateTime to, String? storeId});
+        this.argument
+            as ({
+              DateTime from,
+              DateTime to,
+              String? storeId,
+              bool onlyUnmatched,
+              String? before,
+            });
     return gatewayCharges(
       ref,
       from: argument.from,
       to: argument.to,
       storeId: argument.storeId,
+      onlyUnmatched: argument.onlyUnmatched,
+      before: argument.before,
     );
   }
 
@@ -2109,13 +2125,19 @@ final class GatewayChargesProvider
   }
 }
 
-String _$gatewayChargesHash() => r'062fac30db2dc6d72ae341e814cd7195888bb844';
+String _$gatewayChargesHash() => r'3cf0c5524176878f4b99ae2f329b1edc921606ab';
 
 final class GatewayChargesFamily extends $Family
     with
         $FunctionalFamilyOverride<
-          FutureOr<List<GatewayChargeRow>>,
-          ({DateTime from, DateTime to, String? storeId})
+          FutureOr<GatewayChargeReport>,
+          ({
+            DateTime from,
+            DateTime to,
+            String? storeId,
+            bool onlyUnmatched,
+            String? before,
+          })
         > {
   GatewayChargesFamily._()
     : super(
@@ -2130,8 +2152,16 @@ final class GatewayChargesFamily extends $Family
     required DateTime from,
     required DateTime to,
     String? storeId,
+    bool onlyUnmatched = false,
+    String? before,
   }) => GatewayChargesProvider._(
-    argument: (from: from, to: to, storeId: storeId),
+    argument: (
+      from: from,
+      to: to,
+      storeId: storeId,
+      onlyUnmatched: onlyUnmatched,
+      before: before,
+    ),
     from: this,
   );
 

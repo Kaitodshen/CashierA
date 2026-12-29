@@ -1,7 +1,7 @@
 import 'package:cashiera_core/cashiera_core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// One dynamic QRIS charge (`gateway_charge_list`).
+/// One dynamic QRIS charge.
 class GatewayChargeRow {
   new fromJson(Map<String, dynamic> j)
     : id = j['charge_id'] as String,
@@ -38,6 +38,31 @@ class GatewayChargeRow {
   final Money returnDue;
 }
 
+/// Server totals cover the entire period, even on a filtered detail page.
+class GatewayChargeReport {
+  new fromJson(Map<String, dynamic> j)
+    : paidCount = j['paid_count'] as int,
+      paidTotal = Money(j['paid_total'] as int),
+      unmatchedCount = j['unmatched_count'] as int,
+      unmatchedTotal = Money(j['unmatched_total'] as int),
+      returnCount = j['return_count'] as int,
+      returnTotal = Money(j['return_total'] as int),
+      hasMore = j['has_more'] as bool,
+      rows = [
+        for (final row in j['rows'] as List)
+          GatewayChargeRow.fromJson((row as Map).cast<String, dynamic>()),
+      ];
+
+  final int paidCount;
+  final Money paidTotal;
+  final int unmatchedCount;
+  final Money unmatchedTotal;
+  final int returnCount;
+  final Money returnTotal;
+  final bool hasMore;
+  final List<GatewayChargeRow> rows;
+}
+
 class PaymentsAdminRepository {
   new(this._client);
 
@@ -48,18 +73,23 @@ class PaymentsAdminRepository {
       '${d.month.toString().padLeft(2, '0')}-'
       '${d.day.toString().padLeft(2, '0')}';
 
-  Future<List<GatewayChargeRow>> gatewayCharges({
+  Future<GatewayChargeReport> gatewayCharges({
     required DateTime from,
     required DateTime to,
     String? storeId,
+    bool onlyUnmatched = false,
+    String? before,
   }) async {
-    final rows = await _client.rpc<List<dynamic>>(
-      'gateway_charge_list',
-      params: {'p_store_id': storeId, 'p_from': _date(from), 'p_to': _date(to)},
+    final result = await _client.rpc<Map<String, dynamic>>(
+      'gateway_charge_report',
+      params: {
+        'p_store_id': storeId,
+        'p_from': _date(from),
+        'p_to': _date(to),
+        'p_only_unmatched': onlyUnmatched,
+        'p_before': before,
+      },
     );
-    return [
-      for (final r in rows)
-        GatewayChargeRow.fromJson((r as Map).cast<String, dynamic>()),
-    ];
+    return GatewayChargeReport.fromJson(result);
   }
 }

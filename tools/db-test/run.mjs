@@ -4,6 +4,7 @@
 //   node run.mjs                 # migrations + seed + all tests
 //   node run.mjs --migrate-only  # migrations + seed, no tests
 //   node run.mjs --only 020      # tests whose file name contains "020"
+//   node run.mjs --gateway --stress  # simulated QRIS and offline queue bursts
 //
 // Exit code 0 = everything passed.
 
@@ -143,8 +144,13 @@ for (const file of tests) {
 
 if (!failedFiles.length && args.includes('--gateway')) {
   const { verifyGateway } = await import('./gateway.mjs');
-  await verifyGateway(db);
+  await verifyGateway(db, { stress: args.includes('--stress') });
   console.log('✓ QRIS Edge handlers and database integration (simulated provider)');
+}
+
+if (!failedFiles.length && args.includes('--stress')) {
+  const { verifyOfflineBurst } = await import('./stress.mjs');
+  await verifyOfflineBurst(db);
 }
 
 const seconds = ((Date.now() - started) / 1000).toFixed(1);

@@ -1,0 +1,2 @@
+# Git Bash runs these files directly, including on Windows checkouts.
+*.sh text eol=lf

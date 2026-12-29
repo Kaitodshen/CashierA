@@ -2363,6 +2363,8 @@
   },
   "gatewayUnmatchedHint": "Pelanggan sudah membayar tetapi tidak ada penjualan (bill tidak diselesaikan). Selesaikan bill di terminal, atau kembalikan dana dari dashboard Midtrans.",
   "gatewayEmpty": "Tidak ada pembayaran QRIS pada periode ini.",
+  "gatewayNoUnmatched": "Tidak ada pembayaran QRIS tanpa penjualan pada periode ini.",
+  "gatewayReportFailed": "Laporan pembayaran QRIS tidak dapat dimuat.",
   "gatewayUnmatched": "Dibayar, tanpa penjualan",
   "gatewayStatus": "{status, select, pending{Menunggu} paid{Dibayar} failed{Gagal} expired{Kedaluwarsa} cancelled{Dibatalkan} other{{status}}}",
   "@gatewayStatus": {

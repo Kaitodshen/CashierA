@@ -6,12 +6,13 @@ Use a fresh copy for each release candidate. Record the commit, date, platform a
 
 - [ ] Confirm the release commit passes [CI](../../.github/workflows/ci.yml). Check formatting, analysis, core and app tests, database assertions, Node tests, Deno type checks and the web release build.
 - [ ] Capture phone and tablet screens on both revisions with the same clock and fixtures. Run `flutter test --run-skipped --tags screenshots --update-goldens test/screenshots` in `app/` and compare `test/screenshots/out/`.
-- [ ] Run `tools/backup/test.sh` with PostgreSQL 17. Check the restore drill on an isolated Supabase instance with matching Auth and extensions.
+- [ ] Run `node tools/db-test/run.mjs --gateway --stress` and `bash tools/backup/test.sh --stress` with PostgreSQL 17 and pgbench. Check the restore drill on an isolated Supabase instance with matching Auth and extensions.
 - [ ] Confirm migration version `20261108002200` is available. Test the migration against existing staging data. Reconcile sale, payment, stock and audit totals.
 - [ ] Run the database suite against a disposable Supabase test instance. Never run the suite in production.
 - [ ] Test two terminals selling and receiving stock while offline. Reconnect them and compare balances, dining tables, orders, loyalty points and receivables with the back office.
 - [ ] Confirm the terminal access (`20261109002300`), staff invitations (`20261118002200`), offline sales (`20261222002300`), QRIS verification (`20261229000100`), shift reconciliation (`20261229000200`), and security hardening (`20261229000300`, `20261229000400`) migrations are applied in order before releasing the combined app.
-- [ ] Run `go test ./...` in `tools/desk/` on a Go 1.25 build host before compiling `CashierA-Desk.exe`.
+- [ ] Apply the QRIS report (`20261229000500`) and payment permissions (`20261229000600`) migrations before the updated app. Verify full-period totals and unmatched payments beyond the first 500 charges, including a partial return. Retire clients using the capped legacy list.
+- [ ] Run `go test ./...` and `go vet ./...` in `tools/desk/` with Go 1.25 or newer before compiling `CashierA-Desk.exe`.
 - [ ] Take a till offline, sell with a promo, switch the promo off, reconnect. The sale is booked and a `SALE_REVIEW` alert appears.
 - [ ] Revoke a till with unsent sales, then pair it again with the same store. The sales arrive and the old shift can be closed.
 - [ ] Try pairing a till that has unsent sales with another store. Cancel first and check that the queue is intact. After confirming a switch, verify that the old items are in `sync_recovery` with their original identifiers and the new store has an empty queue.

@@ -7,7 +7,6 @@ import 'package:cashiera/core/l10n/l10n.dart';
 import 'package:cashiera/features/back_office/data/payments_admin_repository.dart';
 import 'package:cashiera/features/back_office/presentation/admin_shifts_screen.dart';
 import 'package:cashiera/features/back_office/presentation/back_office_providers.dart';
-import 'package:cashiera_core/cashiera_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -40,25 +39,27 @@ class _GatewayPaymentsScreenState extends ConsumerState<GatewayPaymentsScreen> {
   String? _storeId;
   DateTimeRange _period = lastDays(7);
   bool _onlyUnmatched = false;
+  final _cursors = <String>[];
+
+  void _filter(VoidCallback change) => setState(() {
+    change();
+    _cursors.clear();
+  });
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final charges = ref.watch(
-      gatewayChargesProvider(
-        from: _period.start,
-        to: _period.end,
-        storeId: _storeId,
-      ),
+    final provider = gatewayChargesProvider(
+      from: _period.start,
+      to: _period.end,
+      storeId: _storeId,
+      onlyUnmatched: _onlyUnmatched,
+      before: _cursors.lastOrNull,
     );
-    final all = charges.value ?? const <GatewayChargeRow>[];
-    final list = _onlyUnmatched ? all.where((c) => c.unmatched).toList() : all;
-    final paid = all.where((c) => c.status == 'paid');
-    final unmatched = all.where((c) => c.unmatched).toList();
-    final paidTotal = paid.fold(Money.zero, (a, c) => a + c.amount);
-    final unmatchedTotal = unmatched.fold(Money.zero, (a, c) => a + c.amount);
-    final toReturn = all.where((c) => c.returnDue.rupiah > 0).toList();
-    final returnTotal = toReturn.fold(Money.zero, (a, c) => a + c.returnDue);
+    final charges = ref.watch(provider);
+    final report = charges.asData?.value;
+    final list = report?.rows ?? const <GatewayChargeRow>[];
+    final material = MaterialLocalizations.of(context);
 
     final muted = Theme.of(context).textTheme.bodySmall
         ?.copyWith(color: AppColors.textMuted);
@@ -67,73 +68,109 @@ class _GatewayPaymentsScreenState extends ConsumerState<GatewayPaymentsScreen> {
         filters: [
           StoreFilter(
             value: _storeId,
-            onChanged: (v) => setState(() => _storeId = v),
+            onChanged: (v) => _filter(() => _storeId = v),
           ),
           PeriodFilter(
             value: _period,
-            onChanged: (v) => setState(() => _period = v),
+            onChanged: (v) => _filter(() => _period = v),
           ),
           FilterChip(
             key: const Key('gateway-unmatched'),
             label: Text(l10n.gatewayOnlyUnmatched),
             selected: _onlyUnmatched,
-            onSelected: (v) => setState(() => _onlyUnmatched = v),
+            onSelected: (v) => _filter(() => _onlyUnmatched = v),
           ),
         ],
       ),
       children: [
-        GlassCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        if (report != null)
+          GlassCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.gatewayPaidTotal(
+                    report.paidTotal.format(),
+                    report.paidCount,
+                  ),
+                  key: const Key('gateway-paid-total'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                if (report.unmatchedCount > 0) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    l10n.gatewayUnmatchedTotal(
+                      report.unmatchedTotal.format(),
+                      report.unmatchedCount,
+                    ),
+                    key: const Key('gateway-unmatched-total'),
+                    style: const TextStyle(
+                      color: AppColors.error,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(l10n.gatewayUnmatchedHint, style: muted),
+                ],
+                if (report.returnCount > 0) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    l10n.gatewayReturnTotal(
+                      report.returnTotal.format(),
+                      report.returnCount,
+                    ),
+                    key: const Key('gateway-return-total'),
+                    style: const TextStyle(
+                      color: AppColors.warning,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(l10n.gatewayReturnHint, style: muted),
+                ],
+              ],
+            ),
+          ),
+        const SizedBox(height: AppSpacing.lg),
+        if (_cursors.isNotEmpty || (report?.hasMore ?? false))
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              Text(
-                l10n.gatewayPaidTotal(paidTotal.format(), paid.length),
-                key: const Key('gateway-paid-total'),
-                style: Theme.of(context).textTheme.titleMedium,
+              IconButton(
+                key: const Key('gateway-previous'),
+                tooltip: material.previousPageTooltip,
+                onPressed: _cursors.isEmpty
+                    ? null
+                    : () => setState(_cursors.removeLast),
+                icon: const Icon(Icons.chevron_left),
               ),
-              if (unmatched.isNotEmpty) ...[
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  l10n.gatewayUnmatchedTotal(
-                    unmatchedTotal.format(),
-                    unmatched.length,
-                  ),
-                  key: const Key('gateway-unmatched-total'),
-                  style: const TextStyle(
-                    color: AppColors.error,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(l10n.gatewayUnmatchedHint, style: muted),
-              ],
-              if (toReturn.isNotEmpty) ...[
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  l10n.gatewayReturnTotal(
-                    returnTotal.format(),
-                    toReturn.length,
-                  ),
-                  key: const Key('gateway-return-total'),
-                  style: const TextStyle(
-                    color: AppColors.warning,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(l10n.gatewayReturnHint, style: muted),
-              ],
+              Text('${_cursors.length + 1}'),
+              IconButton(
+                key: const Key('gateway-next'),
+                tooltip: material.nextPageTooltip,
+                onPressed: (report?.hasMore ?? false) && list.isNotEmpty
+                    ? () => setState(() => _cursors.add(list.last.id))
+                    : null,
+                icon: const Icon(Icons.chevron_right),
+              ),
             ],
           ),
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        if (charges.isLoading && all.isEmpty)
+        if (charges.isLoading && report == null)
           const Center(child: CircularProgressIndicator())
-        else if (charges.hasError)
+        else if (charges.hasError) ...[
           adminMessage(
             icon: Icons.cloud_off_outlined,
-            message: l10n.commonError('${charges.error}'),
+            message: l10n.gatewayReportFailed,
+          ),
+          TextButton(
+            onPressed: () => ref.invalidate(provider),
+            child: Text(l10n.commonRetry),
+          ),
+        ] else if (list.isEmpty)
+          adminMessage(
+            icon: Icons.qr_code_2,
+            message: _onlyUnmatched
+                ? l10n.gatewayNoUnmatched
+                : l10n.gatewayEmpty,
           )
-        else if (list.isEmpty)
-          adminMessage(icon: Icons.qr_code_2, message: l10n.gatewayEmpty)
         else
           GlassTable<GatewayChargeRow>(
             rows: list,

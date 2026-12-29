@@ -123,6 +123,8 @@ excluded="$(psql -XAt -v ON_ERROR_STOP=1 "$SCRUBBED_DB_URL" -c "
     and relname not in ('users','identities')")"
 exclude=()
 while IFS= read -r name; do
+  # A native Windows psql terminates each row with CRLF.
+  name="${name%$'\r'}"
   [[ -n "$name" ]] || continue
   [[ "$name" =~ ^[a-zA-Z0-9_]+$ ]] || { echo "unexpected auth relation" >&2; exit 1; }
   exclude+=("--exclude-table=auth.\"$name\"")
@@ -146,7 +148,7 @@ if ! grep -Fq ' FUNCTION app ' <<<"$toc" ||
 fi
 
 mv "$file.partial" "$file"
-(cd "$BACKUP_DIR" && sha256sum "$(basename "$file")" > "$(basename "$file").sha256")
+(cd "$BACKUP_DIR" && sha256sum --binary "$(basename "$file")" > "$(basename "$file").sha256")
 
 find "$BACKUP_DIR" -maxdepth 1 -name 'cashiera-*.dump*' -type f -mtime +"$KEEP_DAYS" -delete
 echo "backup ok: $file ($(du -h "$file" | cut -f1))"

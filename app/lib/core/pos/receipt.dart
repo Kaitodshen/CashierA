@@ -169,15 +169,16 @@ class ReceiptData {
     }
 
     final local = config.localTime(DateTime.parse(p['ordered_at'] as String));
+    final customHeader = config.receiptHeader?.trim() ?? '';
+    final header = customHeader.isEmpty
+        ? config.business.name.trim()
+        : customHeader;
     // A void changes the order row, not the last snapshot sent.
     final status = order.status;
     return ReceiptData(
       headerLines: [
-        if (config.receiptHeader?.trim().isNotEmpty ?? false)
-          config.receiptHeader!.trim()
-        else
-          config.business.name,
-        if (config.receiptHeader?.trim() != config.storeName) config.storeName,
+        if (header.isNotEmpty) header,
+        if (header != config.storeName.trim()) config.storeName,
         ?config.storeAddress,
         ?config.storePhone,
         if (config.business.npwp != null) 'NPWP ${config.business.npwp}',

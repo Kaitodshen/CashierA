@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Integration test in a disposable, password-protected PostgreSQL cluster.
 # Run as a non-root user with PostgreSQL 17 server and client tools on PATH.
+# Add --stress to exercise simultaneous sync retries before the backup.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
 scratch="$(mktemp -d)"
 export PGDATA="$scratch/data" PGHOST=127.0.0.1 PGUSER=postgres
 export PGPORT=$((30000 + RANDOM % 20000))
-unset PGHOSTADDR PGSERVICE PGOPTIONS PGDATABASE PGPASSFILE
+unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS PGDATABASE PGPASSFILE
 cleanup() {
   if [[ -f "$PGDATA/postmaster.pid" ]]; then
     pg_ctl -D "$PGDATA" stop -m fast -w || return
@@ -18,10 +19,16 @@ trap cleanup EXIT
 openssl rand -hex 24 > "$scratch/password"
 PGPASSWORD="$(cat "$scratch/password")"
 export PGPASSWORD
-initdb -U "$PGUSER" --auth=scram-sha-256 --pwfile="$scratch/password" \
+# This cluster only lives for this test. Avoid flushing the empty cluster.
+initdb --no-sync -U "$PGUSER" --auth=scram-sha-256 --pwfile="$scratch/password" \
   --encoding=UTF8 --locale=C > "$scratch/init.log"
+# All clients use loopback TCP. A Unix socket path in the server options
+# is not portable across Git Bash and native Windows PostgreSQL.
 pg_ctl -D "$PGDATA" -l "$scratch/postgres.log" \
-  -o "-p $PGPORT -h 127.0.0.1 -k $scratch -c wal_level=logical" start -w
+  -o "-p $PGPORT -h 127.0.0.1 -c unix_socket_directories= -c wal_level=logical" start -w || {
+    tail -n 10 "$scratch/postgres.log" >&2
+    exit 1
+  }
 createdb original
 createdb restored
 sql() { psql -XqAt -v ON_ERROR_STOP=1 "$@"; }
@@ -37,11 +44,69 @@ done
   echo 'set search_path to public, extensions;'
   cat tools/db-test/pgtap-shim.sql
   sed '/^create extension if not exists pgtap/d' supabase/tests/database/000_setup_helpers.test.sql
-  sed '/^create extension if not exists pgtap/d; /^rollback;$/c commit;' supabase/tests/database/130_pos.test.sql
+  if [[ "${1:-}" == --stress ]]; then
+    # Run the rollback-only tests on native Postgres before retaining the POS
+    # fixture. Any SQL error stops psql and any failed TAP line fails below.
+    for suite in supabase/tests/database/*.test.sql; do
+      [[ "$suite" == */000_* ]] && continue
+      sed '/^create extension if not exists pgtap/d' "$suite"
+      echo
+    done
+  fi
+  sed '/^create extension if not exists pgtap/d; /^rollback;[[:space:]]*$/c commit;' supabase/tests/database/130_pos.test.sql
   echo 'create table auth.excluded_test(id int);'
 } | sql -d original > "$scratch/fixture.tap"
 if grep '^not ok ' "$scratch/fixture.tap"; then exit 1; fi
+if [[ "${1:-}" == --stress ]]; then
+  echo "Native PostgreSQL checks including retained POS fixture: $(grep -c '^ok ' "$scratch/fixture.tap")"
+fi
 [[ "$(sql -d original -c 'select count(*) from public.payments')" -gt 0 ]]
+
+if [[ "${1:-}" == --stress ]]; then
+  # Use only the disposable cluster above. All clients replay the same first
+  # 25 sales, then each submits 25 of its own. Freeze the payloads up front.
+  sql -d original <<'SQL'
+create table tests.burst as
+select i, tests.uuid('burst:queue:' || i) as request,
+       tests.order_payload(tests.uuid('burst:order:' || i), tests.id('store.pst'),
+         tests.uuid('130:shift'), tests.id('emp.eko'), 'PST-T1-SIM-' || lpad(i::text, 4, '0'),
+         '[{"sku":"MNM-AIR-600","qty":"1"}]', 'completed', 1,
+         '{"payments":[{"method":"cash","tendered":5000}]}') as bill
+from generate_series(1,225) i;
+create table tests.outcomes (i int, status text not null);
+grant select on tests.burst to authenticated;
+grant insert on tests.outcomes to authenticated;
+SQL
+  cat > "$scratch/sync.sql" <<'SQL'
+\set n :n + 1
+\set sale case when :n <= 25 then :n else :n + 25 * :client_id end
+begin;
+select tests.act_as(tests.id('user.device_pst'));
+insert into tests.outcomes select i, public.sync_push(request, 'order', 'upsert', bill) ->> 'status'
+  from tests.burst where i = :sale;
+commit;
+SQL
+  pgbench -n -c 8 -j 2 -t 50 -D n=0 -f "$scratch/sync.sql" original
+  sql -d original <<'SQL'
+do $$
+begin
+  if (select count(*) from tests.outcomes) <> 400
+     or (select count(*) from tests.outcomes where status = 'duplicate') <> 175
+     or (select count(distinct i) from tests.outcomes where status = 'applied') <> 225
+     or (select count(*) from public.orders where order_number like 'PST-T1-SIM-%') <> 225
+     or exists (
+       select 1 from tests.burst b
+       left join public.orders o on o.id = (b.bill ->> 'id')::uuid
+       where o.status is distinct from 'completed' or o.change_total <> 1000
+          or (select count(*) from public.payments p where p.order_id = o.id) <> 1
+          or (select sum(amount) from public.payments p where p.order_id = o.id) <> 4000
+          or (select count(*) from public.stock_movements m where m.reference_id = o.id and m.movement_type = 'sale') <> 1
+     ) then raise exception 'Unexpected sale, retry, payment or inventory totals'; end if;
+end;
+$$;
+SQL
+  echo 'Verified 225 unique sales and 175 duplicates from 8 concurrent clients.'
+fi
 
 export BACKUP_DIR="$scratch/backups"
 export SUPABASE_DB_URL="postgresql://postgres@127.0.0.1:$PGPORT/original"

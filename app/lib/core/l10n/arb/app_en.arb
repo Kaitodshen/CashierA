@@ -909,6 +909,8 @@
   "gatewayUnmatchedTotal": "Without a sale {amount} ({count})",
   "gatewayUnmatchedHint": "The customer paid but no sale booked it (the bill was left unfinished). Finish the bill on the terminal, or refund it from the Midtrans dashboard.",
   "gatewayEmpty": "No QRIS payments in this period.",
+  "gatewayNoUnmatched": "No unmatched QRIS payments in this period.",
+  "gatewayReportFailed": "Could not load the QRIS payment report.",
   "gatewayUnmatched": "Paid, no sale",
   "gatewayStatus": "{status, select, pending{Waiting} paid{Paid} failed{Failed} expired{Expired} cancelled{Cancelled} other{{status}}}",
   "navRegister": "Register & Checkout",
