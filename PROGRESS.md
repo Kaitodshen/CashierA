@@ -1,133 +1,98 @@
 # Progress
 
-Read-only audit of the repository at commit `a7ab472` (the only commit). Uncommitted: this file, `supabase/tests/database/150_cross_store_isolation.test.sql`, and a stray `app/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant - Copy.java`. No `CLAUDE.md` exists in the repository.
+State of `main` at `19a224f` (2026-12-30). All planned features are in the code and CI is green. Nothing in this repository records a run against a hosted Supabase project, a payment provider or store hardware, so those checks come before a pilot.
+
+"Done (local only)" below means built and covered by automated tests, with no such run recorded.
 
 ## 1. Status by phase
 
 | Phase | Status | Evidence |
 |---|---|---|
 | 0 · Architecture | Done | `docs/phase-0-architecture.md` |
-| 1 · Database (schema, RLS, sync RPCs, tests) | Done (local only) | `supabase/migrations/…0100` to `…1300`; pgTAP `000`–`110` pass on PGlite. Not run on a real Supabase stack |
-| 2 · Flutter core (theme, routing, Drift, pairing, PIN, sync) | Done | `app/lib/core/sync/sync_engine.dart`, `features/pairing`, `features/pin_login`; plan `2026-11-05-phase-2-flutter-core.md` |
-| 3 · Catalog, inventory, import/export | Done | `…1400_catalog_rpc.sql`, `features/back_office/presentation/import_screen.dart`, `features/catalog` |
-| 4 · Cashier, pricing, payments, receipts | Done | `packages/cashiera_core/lib/src/pricing/`, `…1500_pos.sql`, `features/sell` |
-| 5 · Shifts, X/Z, PIN approvals, audit log, printing | Done (local only) | `…1600_shift_audit.sql`, `…1800_review_fixes.sql`, `features/shift`, `core/printing`. Review findings fixed (pgTAP `170`). Never run on a real printer or device |
-| 6 · Customers, loyalty, kasbon ledger | Done (local only) | `…1700_loyalty_kasbon.sql` (pgTAP `160`), `core/pos/kasbon_service.dart`, `features/customers`, back office customers / kasbon / loyalty; plan `2026-11-07-phase-6-customers-loyalty-kasbon.md`. Not run on devices or live Supabase |
-| 7 · Dashboard and reports | Done (local only) | `…1900_reports.sql` (pgTAP `180` reconciles every report), `features/reports` (dashboard, six report tabs, PDF/Excel); plan `2026-11-07-phase-7-reports.md`. Not run on live Supabase |
-| 8 · F&B, KDS, transfers, purchase orders | Done (local only) | `…2000_purchasing_fnb.sql` (pgTAP `190`: a PO received in two parts, a transfer 10 → 9, the kitchen queue), `features/fnb` (Meja, Kirim ke dapur, Dapur), `core/pos/fnb_service.dart`, back office Pembelian / Transfer / Meja; plan `2026-11-07-phase-8-fnb-purchasing.md`. Not run on a kitchen printer or live Supabase |
-| 9 · Payment gateway, deploy, backups | Done (local only) | `…2100_payment_gateway.sql` (pgTAP `200`), Edge Functions `qris-create` / `qris-cancel` / `midtrans-webhook` (15 Node tests), `core/payments/payment_gateway.dart`, QRIS dialog, back office Pembayaran QRIS, Android signing, Windows installer script, `tools/backup`, CI, `docs/release`. Release checklist: code items green; production, device and Midtrans items open |
+| 1 · Database (schema, RLS, sync RPCs) | Done (local only) | Migrations `20261105000100` to `…1300`; pgTAP `000`–`110` |
+| 2 · Flutter core (theme, routing, Drift, pairing, PIN, sync) | Done | `app/lib/core/sync`, `features/pairing`, `features/pin_login` |
+| 3 · Catalog, inventory, import/export | Done | `…1400_catalog_rpc.sql`, `features/catalog`, `features/back_office` |
+| 4 · Cashier, pricing, payments, receipts | Done | `packages/cashiera_core/lib/src/pricing`, `…1500_pos.sql`, `features/sell` |
+| 5 · Shifts, X/Z, approvals, audit log, printing | Done (local only) | `…1600_shift_audit.sql`, `…1800_review_fixes.sql`, `features/shift`, `core/printing` |
+| 6 · Customers, loyalty, kasbon | Done (local only) | `…1700_loyalty_kasbon.sql`, `core/pos/kasbon_service.dart`, `features/customers` |
+| 7 · Dashboard and reports | Done (local only) | `…1900_reports.sql`, `features/reports` |
+| 8 · F&B, kitchen display, transfers, purchase orders | Done (local only) | `…2000_purchasing_fnb.sql`, `features/fnb` |
+| 9 · Dynamic QRIS, release tooling, backups | Done (local only) | `…2100_payment_gateway.sql`, `supabase/functions`, `tools/backup`, `docs/release` |
+| 10 · Audit fixes and redesigned POS | Done (local only) | `20261108002200_audit_fixes.sql`, `20261109002300_terminal_access.sql`, PR 5 |
 
-## 2. Done
+## 2. Added since the last update (2026-11-07)
 
-- **Database:**
-  - 64 tables and 189 triggers.
-  - Stock changes through one function, `app.apply_stock_delta`.
-  - Order totals are re-checked on the server (`app.validate_order_totals`).
-  - The audit log is append-only.
-  - Sync goes through `sync_push`, with an inbox keyed on the client UUID.
-  - 17 pgTAP files, 326 assertions, all passing (last run 2026-11-06).
-- **Pricing core (`packages/cashiera_core`):**
-  - Money is integer rupiah; quantities are integer thousandths.
-  - Promo engine, bill calculation, settlement, shift report, refund allocation, ESC/POS encoder.
-  - 111 tests pass.
-- **Terminal app:**
-  - Pairing, offline PIN login with lockout, and an outbox with FIFO order and retry/backoff.
-  - Catalog mirror, offline stock in/out and stock count (opname).
-  - Cashier screen: promos, discounts with approval, vouchers, hold/resume, split payments, kasbon, receipts.
-- **Phase 5 on the terminal:**
-  - Open and close the shift, with the cash count and the difference.
-  - Live X report and Z report.
-  - Cash in/out, with a cash out capped at the expected drawer cash.
-  - Void (approval after printing), refund (always approved), drawer open without a sale (approved and audited).
-  - Printer setup: BLE, USB or network (TCP 9100).
-  - Auto-print and drawer kick.
-  - Reprints marked as copies and audited.
-- **Back office (web):**
-  - Products, categories, suppliers, stock, import/export.
-  - Promotions, vouchers, store settings, payment methods.
-  - Shift list with X/Z report and PDF, and an audit log with filters and paging.
-- **Checks today:**
-  - `flutter analyze`: no issues.
-  - `flutter test`: 160 passed, 0 failed (2026-11-07, after Phase 9).
-  - `flutter build web` succeeded on 2026-11-07 after Phase 8.
-  - `flutter build web --release` succeeded earlier on 2026-11-06.
+- **Redesign:** new terminal and back-office screens, with screenshot suites in `app/test/screenshots`.
+- **Stores and staff:** back-office pages for stores, staff, PINs and email invitations (`20261118002200_staff_invite.sql`, Edge Function `staff-invite`).
+- **Offline sales:** sales made offline are booked and flagged for review instead of being lost when prices or promos changed. Re-pairing with the same store keeps unsent sales (`20261222002300_accept_offline_sales.sql`).
+- **QRIS verification:** the provider's status is checked before a charge counts as paid, and an interrupted attempt can be resumed (`20261229000100_verify_qris.sql`, Edge Function `qris-status`, `tools/payments/recheck.ts`). See `docs/phase-2-provider-verification.md`.
+- **Shift reconciliation:** cash, split payments and digital returns (`20261229000200_shift_reconciliation.sql`). See `docs/phase-3-shift-reconciliation.md`.
+- **Receipts and drawer:** each sale has one saved receipt job, and the drawer is tracked separately (`core/printing/receipt_jobs.dart`). See `docs/phase-4-printer-and-drawer.md`.
+- **Security hardening** (`20261229000300`, `…0400`, `…0600`, `…0700`): 6-digit PINs, a second approver for some actions, and fewer client write privileges.
+- **QRIS report:** totals cover the whole period instead of the newest 500 charges (`20261229000500_gateway_charge_report.sql`).
+- **Windows Desk and iPad:** a local Windows launcher for the web admin (`tools/desk`) and a manual workflow for an unsigned iPad build (`.github/workflows/ipad.yml`). See `docs/release/desk-ipad.md`.
 
-## 3. In progress (half-built), Phase 5
+## 3. Test results at `19a224f`
 
-No `TODO`, `FIXME` or `UnimplementedError` found in `app/lib`, `packages/cashiera_core/lib` or `supabase/migrations`. The four review findings (approvals, expected cash, drawer on cash in/out, PDF sharing) were fixed on 2026-11-07 (migration 1800, pgTAP `170`). Remaining limits:
-
-| Area | File | What is missing |
+| Area | Result | Where it ran |
 |---|---|---|
-| Printing | `app/lib/core/printing/transport_io.dart` | Bluetooth Classic (SPP) is not supported, only BLE. No logo printing. Never tested on real printers |
-| Refunds | `app/lib/core/pos/refund_service.dart` | Only for orders sold on the same terminal |
-| Printers table | `public.printers` (`20261105000600_sales.sql`) | Unused; printer setup is local to the terminal (`local_printers`) |
-| Tests | `supabase/tests/database/150`–`170` | Written and passing, not committed |
+| Database | 32 migrations; 30 pgTAP files, 667 assertions passed. Also passed with a legacy staff directory and simulated hosted grants | CI, repeated 2026-12-31 |
+| QRIS and sync under load | 32 simulated deliveries of one settlement gave one transition; 300 sales with retries reconciled | CI, repeated 2026-12-31 |
+| Backup | Concurrent sync and the backup round trip passed on PostgreSQL 17 | CI |
+| Edge Functions | 45 tests passed; Deno type check passed | CI; tests repeated 2026-12-31 |
+| POS preview server | 7 tests passed | CI, repeated 2026-12-31 |
+| Windows Desk | `go test` and `go vet` passed | CI on Windows, repeated on Linux 2026-12-31 |
+| `cashiera_core` | 157 tests passed, plus 13 compiled to JavaScript | CI |
+| App | 418 tests passed; 4 opt-in screenshot suites skipped; analyzer clean; web release build succeeded | CI |
 
-## 4. Known problems
+The payment provider is simulated in all of these. CI is [run 52593464720](https://github.com/Kaitodshen/CashierA/actions/runs/52593464720).
 
-- Analyzer errors: none. Failing tests: none (app 160, core 122, database 22 files / 434 assertions, functions 15, 2026-11-07).
-- TODO/FIXME comments: none found.
-- Stray `GeneratedPluginRegistrant - Copy.java` in `app/android/app/src/main/java/io/flutter/plugins/`. A second public class with the same name would likely break the Android build. It is not committed.
-- Never run against a live Supabase project. Local tests run on PostgreSQL 18 (PGlite); hosted Supabase runs 17.
-- Never built or run on Android, Windows or iOS hardware. This PC has no Android SDK or Visual Studio.
-- `app/lib/core/sync/sync_engine.dart`: a `not_a_member` reply marks each queued item as failed instead of pausing the outbox. If the terminal loses its pairing, every queued sale fails and has to be retried by hand.
-- PIN hashes (bcrypt cost 10, 4–6 digits) are sent to the store's terminals (`device_staff`). Short PINs can be brute-forced from a stolen terminal.
-- Missing tests:
-  - No automated test of the real transports (`transport_io.dart`: TCP and the plugin); widget tests use a fake printer.
-  - No integration test on a device.
-  - No test runs the migrations on PostgreSQL 17.
+## 4. Closed from the previous list
 
-## 5. Risk checklist (observations only)
+| Item | Now |
+|---|---|
+| A lost pairing marked every queued sale as failed | The outbox stops and keeps the item (`revocationErrorCodes` in `core/sync/sync_engine.dart`) |
+| 4-digit PINs, bcrypt cost 10 | New PINs need 6 digits, weak ones are refused, cost is 12 (`20261229000400`) |
+| All-store owners' PIN hashes sent to every terminal | Sent only to stores the owner is assigned to (`device_staff`) |
+| No migration run on PostgreSQL 17 | Covered by the backup job in CI |
+| Stray `GeneratedPluginRegistrant - Copy.java` | Not in the repository |
+| Phase 6 to 9 branches not merged | Merged |
 
-- **RLS on every table?** Yes, all 64 public tables have it switched on (loop in `20261105001200_rls.sql`, line 23).
-  - Tables with no policy: `device_pairing_codes`, `employee_pins` and `sync_inbox`. That means no client access at all; they are used only by `SECURITY DEFINER` functions.
-  - Money tables (orders, payments, shifts, refunds, cash movements, kasbon) have read policies only. Writes go through RPCs.
-  - Store isolation is checked by `010_rls_store_isolation.test.sql` and `150_cross_store_isolation.test.sql`.
-- **Money stored or calculated as a float?** No.
-  - Every money column is `bigint`. The `numeric` columns are quantities (`numeric(14,3)`).
-  - Dart uses the integer types `Money` and `Qty` (`packages/cashiera_core/lib/src/money.dart`, `qty.dart`); no `double` in money code.
-- **Stock deduction in a transaction with locking?** Yes.
-  - `app.lock_stock_rows` locks rows in variant-id order (`20261105001000_business_logic.sql`, line 93). `app.deduct_order_stock` runs inside the order-completion trigger. Refunds, adjustments and voids lock before changing stock.
-  - Stock may go negative by design: this raises a `STOCK_DISCREPANCY` alert and flags the order for review (`030_stock_conflict.test.sql`).
-- **Client-generated UUIDs for sync?** Yes.
-  - The sync request itself carries a client UUID (`sync_push`), stored in the `sync_inbox` primary key.
-  - The synced tables (orders, items, payments, discounts, shifts, cash movements, refunds, refund items, kasbon payments, stock adjustments) have no server default for `id`. Terminals send UUIDv7 ids.
-  - Customers and audit entries accept a client id but also have a server default.
-- **Can a sensitive action skip the manager PIN?**
+## 5. Known limits
 
-  | Action | Answer | Reference |
-  |---|---|---|
-  | Refund, void after print, drawer without a sale, or a discount above the limit, by a staff member signed in by email | No (fixed 2026-11-07) | `app.assert_approver` in `20261107001800_review_fixes.sql`: another employee can be named only from a paired terminal (`170_review_fixes.test.sql`) |
-  | The same from a terminal (forged id from a rooted or stolen device) | Yes, by design (trust boundary R2) | `docs/phase-0-architecture.md` R2 |
-  | Opening the drawer through a Rp 1 cash in/out | No (fixed 2026-11-07) | `core/pos/shift_service.dart` (`cashMovement` needs `pos.open_drawer` or an approver); `shift_screen.dart` |
-  | Void after the receipt was shared as PDF | No (fixed 2026-11-07) | `core/printing/receipt_printing.dart` (`shared`), `receipt_screen.dart` |
-  | Void after a thermal or system-dialog print | No | `core/pos/pos_services.dart` (`voidOrder`); `sync_order_void` |
-  | Cancel a held bill without `pos.void` | No | `orders_screen.dart`; `sync_order_upsert` cancel branch |
-  | Cash out or closing with a large difference | No approval exists (not required by the spec) | `shift_service.dart`; `sync_shift_close` |
+- **Hosted Supabase:** no recorded run. Auth, Realtime, API permissions and Edge Function settings are untested there.
+- **Devices:** no recorded run on Android, Windows or iPad, or with a real printer, drawer, scanner or EDC. The iPad workflow has never been run.
+- **BCA EDC:** not integrated. EDC payments are checked by hand.
+- **Refunds:** only on the terminal that made the sale (`core/pos/refund_service.dart`). Digital refunds must still be sent through the provider by a person.
+- **Printing:** Bluetooth works over BLE only, not Classic (SPP). Logos are not printed.
+- **`public.printers`:** unused by the app; printer setup is stored on each terminal.
+- **PIN hashes:** assigned staff's hashes are stored on the terminal for offline login. A stolen terminal remains a risk (R2 in `docs/phase-0-architecture.md`), so revoke it promptly.
+- **Tests:** there is no on-device integration test.
 
-## 6. Needs Claude Code
+## 6. Risk checklist
 
-1. Outbox behaviour on `not_a_member` (`sync_engine.dart`).
-2. PIN policy: length and hash cost (`set_employee_pin`, `PinVerifier`).
-3. The Midtrans account, the production keys and the sandbox run (docs/release/checklist.md §2).
-4. Running the migrations and pgTAP on a real Supabase stack (PostgreSQL 17).
+- **RLS:** on for all 67 public tables, checked by `001_schema.test.sql`. Store isolation is checked by `010` and `150`.
+- **Money:** `bigint` rupiah in the database and integer `Money` in Dart. The same schema test rejects floating-point columns.
+- **Stock:** changed in the order's transaction with rows locked in a fixed order. It may go negative by design, which raises an alert (`030_stock_conflict.test.sql`).
+- **Sync:** client-generated UUIDs with an inbox, so a retry is not booked twice.
+- **Approvals:** the server requires another authorized employee for a void after printing and for opening the drawer without a sale, if the store has one. Every refund needs a separate approver. The paired terminal is trusted to have checked the PIN.
 
-## 7. Safe for Antigravity (UI only)
+## 7. Next steps
 
-- Visual polish of existing screens: the POS home cards, the shift screen layout, the receipt and refund screen styling, and the back-office tables.
-- The back-office home/overview page (`back_office_home_screen.dart`) as a layout, using existing providers only.
-- Empty, loading and error states, and the phone layouts of the back-office pages.
-- App icons, splash screen and the text of the l10n strings (ARB files), keeping keys and placeholders.
-- Phase 7 dashboard layout mock-ups, as long as the numbers come from RPCs that Claude Code adds.
+1. **Staging Supabase.** Apply all migrations to a disposable project, then test sign-in, permissions, Realtime and the five Edge Functions. *Needs: a staging project from the owner.*
+2. **Midtrans sandbox.** Test a paid, expired and cancelled QR, a repeated webhook, and a restart after payment. *Needs: a sandbox account.*
+3. **Hardware at the store.** Follow `docs/phase-4-printer-and-drawer.md` with the iPad, Ethernet printer, drawer, scanner and EDC. *Needs: the devices and their models.*
+4. **BCA.** Ask about ECR support for the existing EDC and access to the QRIS API (`docs/pos-payments-and-hardware-plan.md`). *Needs: the merchant contact.*
+5. **Production and pilot.** Work through `docs/release/checklist.md`, then start with one store and one register. *Needs: the owner's separate approval.*
 
-## 8. Next steps
+Keep automatic settlement and automated refunds off in live use until steps 1 to 3 pass (`docs/release/reaudit.md`).
 
-1. Delete the stray `GeneratedPluginRegistrant - Copy.java`; merge the Phase 6 to 9 branches into main.
-2. Run the migrations and pgTAP on a staging Supabase project (PostgreSQL 17).
-3. Test printing, the drawer, points and kasbon on the real printers and terminals.
-4. Pause the outbox on `not_a_member` instead of failing each item, and require 6-digit PINs for approvers.
-5. Test Phase 8 on a kitchen printer and a second terminal, then work through docs/release/checklist.md (Midtrans sandbox, signed builds, backups, devices).
+## 8. Safe for Antigravity (UI only)
+
+- Visual polish, and empty, loading and error states, using existing providers only.
+- Phone layouts of the back-office pages.
+- App icons, the splash screen and the text in the ARB files, keeping keys and placeholders.
 
 ## 9. Last updated
 
-2026-11-06 · Claude Code audit; updated 2026-11-07 after Phase 9
+2026-12-31 · checked against `19a224f`
